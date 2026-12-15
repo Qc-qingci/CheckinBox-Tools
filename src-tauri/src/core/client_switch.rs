@@ -981,7 +981,7 @@ fn detect_trae() -> Option<DetectedAccount> {
 
 fn detect_workbuddy() -> Option<DetectedAccount> {
     if let Some(auth_path) = crate::core::wb_session::auth_file() {
-        if auth_path.is_file() {
+        if auth_path.is_file() || crate::core::wb_session::instance_auth_in_use() {
             return crate::core::wb_session::detect_identity().map(|(uid, label)| {
                 DetectedAccount {
                     account_id: uid,
@@ -1012,7 +1012,7 @@ pub fn workbuddy_client_login() -> Option<(crate::core::provider::Account, Value
     // 新版共享 auth 文件；解不了就如实返回 None —— 有这个文件就是新客户端，
     // 不回退去读老的 state.vscdb（那是旧账号的陈旧数据）
     if let Some(auth_path) = crate::core::wb_session::auth_file() {
-        if auth_path.is_file() {
+        if auth_path.is_file() || crate::core::wb_session::instance_auth_in_use() {
             let raw = crate::core::wb_session::read_session_raw()?;
             let session = crate::core::wb_session::decode_session(&raw).ok()?;
             let uid = session["account"]["uid"]
@@ -1104,11 +1104,11 @@ fn backup_sqlite(path: &std::path::Path) -> Result<Option<String>> {
 }
 
 fn switch_workbuddy(cred: &Value, label: &str) -> Result<WrittenLogin> {
-    // 新版客户端（5.6+）登录态在共享 auth 文件里 —— 有这个文件就以它为准
-    // （对齐 Cockpit 的 workbuddy 切号：官方加密字段读写）；没有则是老客户端，
-    // 走下面的 state.vscdb 老路。
+    // 新版客户端（5.6+）登录态在 auth 文件里（5.13 起是实例目录 `~/.workbuddy/auth`，
+    // 见 `wb_session::auth_file`）—— 由这个文件生效就以它为准（对齐 Cockpit 的
+    // workbuddy 切号：官方加密字段读写）；没有则是老客户端，走下面的 state.vscdb 老路。
     if let Some(auth_path) = crate::core::wb_session::auth_file() {
-        if auth_path.is_file() {
+        if auth_path.is_file() || crate::core::wb_session::instance_auth_in_use() {
             let (target_file, backup) = crate::core::wb_session::write_switch(cred, label)?;
             return Ok(WrittenLogin {
                 backup: backup.map(|p| p.to_string_lossy().to_string()),

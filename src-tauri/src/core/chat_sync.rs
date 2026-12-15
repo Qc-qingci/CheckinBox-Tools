@@ -889,11 +889,14 @@ pub fn delete_backups_older_than(days: u32) -> Result<usize> {
 
 /// 会话正文根目录必须跟随当前客户端的登录态目录。
 ///
-/// 登录态由 `wb_session::auth_file` 锚定到客户端实际使用的扩展数据树。旧逻辑
-/// 只按目录名排序（WorkBuddyExtension 优先），当机器同时残留新旧目录时会把
-/// 会话合并到未被当前客户端读取的那棵树里，界面看起来就像“同步成功但没记录”。
+/// 旧版扩展数据树（`CodeBuddyExtension\Data`）里的会话按 uid 分目录；5.13 起
+/// 登录态搬到了 `~/.workbuddy/auth`，不能再拿登录态文件往上回溯两级找扩展
+/// 数据树（会一路退到用户主目录），所以直接锚定**共享** auth 路径。
+///
+/// 兜底扫描走 `platform::appdata::local()`：Windows 是 `%LOCALAPPDATA%`、
+/// macOS 是 `~/Library/Application Support`，与客户端自己的取法一致。
 fn workbuddy_extension_data_dir(from: &str, to: &str) -> Option<PathBuf> {
-    if let Some(auth_file) = super::wb_session::auth_file().filter(|path| path.is_file()) {
+    if let Some(auth_file) = super::wb_session::shared_auth_file().filter(|path| path.is_file()) {
         // ...\<Extension>\Data\Public\auth\workbuddy-desktop.info
         if let Some(root) = auth_file
             .parent()
@@ -905,7 +908,7 @@ fn workbuddy_extension_data_dir(from: &str, to: &str) -> Option<PathBuf> {
         }
     }
 
-    let base = std::env::var_os("LOCALAPPDATA")?;
+    let base = super::platform::appdata::local()?;
     for name in ["WorkBuddyExtension", "CodeBuddyExtension"] {
         let dir = PathBuf::from(&base).join(name).join("Data");
         if dir.is_dir() && dir.join(from).is_dir() {

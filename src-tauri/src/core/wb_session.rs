@@ -28,6 +28,12 @@
 //! JWT 里的 `sid`）、以及旁车的 `identity.userId`；只改 `auth` 会让客户端看到
 //! 新旧两套身份，表现为「切换后不登录」。
 //!
+//! **5.13+ 的变化（2026-12-15 实测本机 5.13.1）**：客户端把登录态搬到
+//! `~/.workbuddy/auth/workbuddy-desktop.info`，首次启动时把共享目录里的旧文件
+//! **copy** 过去并留下 `<file>.migrated` 标记；此后只读新位置。继续写共享目录
+//! 不再生效 —— 表现为「切换成功但客户端还是旧账号」，而会话已被提前改归属，
+//! 于是旧账号下看不到任何会话。`auth_file()` 现按客户端同一套判定选路径。
+//!
 //! 协议与做法参考 jlcodes99/cockpit-tools 的 workbuddy 实现（含 Issue #2567 的
 //! 教训），在本机客户端上独立实现并验证。
 
@@ -51,6 +57,10 @@ const AUTH_DIR_SEGMENTS: &[&str] = &["CodeBuddyExtension", "Data", "Public", "au
 const AUTH_FILE_NAME: &str = "workbuddy-desktop.info";
 /// 登出标记：客户端登出时会写 `<file>.logged-out`，在就视为「没登录」。
 const LOGOUT_MARKER_SUFFIX: &str = ".logged-out";
+/// 迁移标记：5.13 首次启动把登录态 copy 到 `~/.workbuddy/auth` 后写 `<file>.migrated`。
+const MIGRATED_MARKER_SUFFIX: &str = ".migrated";
+/// 实例配置目录环境变量（与 `chat_sync::workbuddy_config_dir` 同一套口径）。
+const CONFIG_DIR_ENV: &[&str] = &["WORKBUDDY_CONFIG_DIR", "CODEBUDDY_CONFIG_DIR"];
 
 const KEY_TIMEOUT: Duration = Duration::from_secs(5);
 const KEY_TTL: Duration = Duration::from_secs(60);
@@ -75,14 +85,62 @@ try {
 // 路径
 // ---------------------------------------------------------------------------
 
-/// 共享登录态文件路径；本机没有 `CodeBuddyExtension` 目录时返回 None
+/// 旧版共享登录态路径（5.6~5.12）：本机没有 `CodeBuddyExtension` 目录时返回 None
 ///（说明客户端太旧，还走 state.vscdb 的老路子）。
-pub fn auth_file() -> Option<PathBuf> {
+pub fn shared_auth_file() -> Option<PathBuf> {
     let mut path = crate::core::platform::appdata::local()?;
     for segment in AUTH_DIR_SEGMENTS {
         path = path.join(segment);
     }
     Some(path.join(AUTH_FILE_NAME))
+}
+
+/// 5.13+ 的实例级登录态：`<配置目录>\auth\workbuddy-desktop.info`。
+///
+/// 配置目录两个平台都是 `~/.workbuddy`（客户端 `resolveConfigDir()` 与平台无关，
+/// 只看 `WORKBUDDY_CONFIG_DIR` / `CODEBUDDY_CONFIG_DIR` 两个环境变量），所以 mac
+/// 与 Windows 用的是同一套路径，不需要按平台分支。
+fn instance_auth_file() -> Option<PathBuf> {
+    let config = CONFIG_DIR_ENV
+        .iter()
+        .find_map(|key| std::env::var_os(key).filter(|value| !value.is_empty()))
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".workbuddy")))?;
+    Some(config.join("auth").join(AUTH_FILE_NAME))
+}
+
+/// 客户端从 5.13 起只读实例目录里的登录态；迁移时会在共享目录保留一份**旧副本**，
+/// 之后无论新文件是否还完整都不再回去读它（官方判定见下）。
+///
+/// 判定与客户端一致：新文件、`<file>.logged-out`、`<file>.migrated` 三者任一存在，
+/// 就以实例目录为准；都不存在才是尚未升级的老客户端，走共享目录。
+pub fn auth_file() -> Option<PathBuf> {
+    resolve_auth_file(instance_auth_file(), shared_auth_file())
+}
+
+fn resolve_auth_file(instance: Option<PathBuf>, shared: Option<PathBuf>) -> Option<PathBuf> {
+    match instance {
+        Some(path) if uses_instance_auth(&path) => Some(path),
+        _ => shared,
+    }
+}
+
+fn uses_instance_auth(path: &Path) -> bool {
+    path.is_file() || logout_marker(path).exists() || migrated_marker(path).exists()
+}
+
+/// 客户端是否已经只认实例目录（5.13+ 迁移过）。
+///
+/// 用于「有这个文件就是新客户端、不要回退老 state.vscdb」这类判断：迁移后即使
+/// 实例文件暂时不存在（登出/半写完），共享目录里的旧副本也是陈旧身份，不能读。
+pub fn instance_auth_in_use() -> bool {
+    instance_auth_file().is_some_and(|path| uses_instance_auth(&path))
+}
+
+fn migrated_marker(auth_file: &std::path::Path) -> PathBuf {
+    let mut s = auth_file.as_os_str().to_os_string();
+    s.push(MIGRATED_MARKER_SUFFIX);
+    PathBuf::from(s)
 }
 
 fn logout_marker(auth_file: &std::path::Path) -> PathBuf {
@@ -807,6 +865,43 @@ pub fn detect_identity() -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 5.13 把登录态搬到 `~/.workbuddy/auth`，判定必须与客户端一致：
+    /// 新文件 / `.logged-out` / `.migrated` 任一存在就走实例目录，否则才回退共享目录。
+    /// 判错的后果是写进共享目录的凭据被客户端忽略，账号切不动而会话已被改归属。
+    #[test]
+    fn 登录态路径优先已迁移的实例目录() {
+        let dir = tempfile::tempdir().unwrap();
+        let instance = dir.path().join("config").join("auth").join(AUTH_FILE_NAME);
+        let shared = dir.path().join("shared").join(AUTH_FILE_NAME);
+        std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
+
+        // 两边都还没有 → 老客户端，继续用共享目录
+        assert_eq!(
+            resolve_auth_file(Some(instance.clone()), Some(shared.clone())),
+            Some(shared.clone())
+        );
+
+        // 只有迁移标记 → 5.13 已迁移，以实例目录为准
+        std::fs::write(migrated_marker(&instance), b"{}").unwrap();
+        assert_eq!(
+            resolve_auth_file(Some(instance.clone()), Some(shared.clone())),
+            Some(instance.clone())
+        );
+        std::fs::remove_file(migrated_marker(&instance)).unwrap();
+
+        // 实例文件存在 → 实例目录
+        std::fs::write(&instance, b"{}").unwrap();
+        assert_eq!(
+            resolve_auth_file(Some(instance.clone()), Some(shared)),
+            Some(instance.clone())
+        );
+
+        // 只剩登出标记也算已迁移（此时共享目录里的旧副本不能再被读）
+        std::fs::remove_file(&instance).unwrap();
+        std::fs::write(logout_marker(&instance), b"").unwrap();
+        assert_eq!(resolve_auth_file(Some(instance.clone()), None), Some(instance));
+    }
 
     /// 测试密钥 [7;32] 的 keyId（Cockpit 的公开测试向量同源，帧一致）。
     fn test_key() -> WbKey {
