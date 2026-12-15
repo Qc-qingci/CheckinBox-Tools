@@ -92,8 +92,20 @@ sh rustup-init.sh -y --default-toolchain stable --profile minimal --no-modify-pa
 ### 发版清单（打 tag 前后）
 
 1. 版本号三处 + Cargo.lock → CHANGELOG → release_notes → 官网 site/index.html + site/announcement.json；
-2. **官网下载直链随版本更新**：`site/index.html` 里搜 `releases/download/v<版本>`（hero 与下载区共 4 处，Windows exe + macOS dmg），不发新版会 404；
+2. **官网下载直链随版本更新**：`site/index.html` 里搜 `releases/download/v<版本>`（hero 与下载区共 8 处：
+   Windows exe + macOS dmg × Gitee/GitHub），另有版本横幅与 `releases/tag/v<版本>` 链接要一起改，不发新版会 404；
 3. 打 tag `v<版本>` → Release workflow（Windows + macOS dmg 双平台）→ 核对双更新源 latest 与官网 announcement。
+
+发版踩过的坑：
+
+- **Gitee 对 GitHub runner 的出口 IP 会返回 403/451**，旧脚本把「回读校验失败」当致命错误，整条 Release 判红、
+  后面的「公开 Release」步骤被跳过（v0.3.2 就卡在这）。脚本已改为只有 404/410 才失败，403/451/超时降级为警告；
+  真遇到被跳过时手动补：`gh release edit v<版本> --draft=false --latest`（资产在此之前已全部上传完）。
+- 附件上传中途可能 `fetch failed`（Gitee 网络抖动）：`gh run rerun <run-id> --failed` 可重试，脚本会删同名旧附件重传。
+  但注意 tauri-action 是 `releaseDraft: true`，**已公开的 Release 不要随便重跑**，以免被置回草稿。
+- 推送 master 会同时触发 `Pages`、`Gitee Mirror`、`CI`；公告（`site/announcement.json`）一旦进 master 就立马上线，
+  所以「版本号提交」和「公告提交」要分开，确认要发版时再推公告。
+
 
 ### 设置页布局约定
 
