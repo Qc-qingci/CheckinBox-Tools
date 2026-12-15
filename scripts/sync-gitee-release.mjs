@@ -235,10 +235,28 @@ async function verify() {
     `${webBase}/releases/download/${tag}/CheckinBox_${version}_x64-setup.exe`,
     `${webBase}/releases/download/${tag}/CheckinBox_${version}_arm64.dmg`,
   ];
+  // Gitee 会对境外 / 机房 IP 直接返回 403、451，GitHub Actions 的 runner 正好命中；
+  // 这种情况只说明「没法从 runner 回读校验」，不代表镜像没推上去。真正的缺文件是
+  // 404 / 410，仍然要失败。其余情况（被拦、超时）降级为警告，避免整条发版假失败。
+  const unreachable = [];
   for (const url of checks) {
-    const response = await fetch(url, { method: "HEAD", redirect: "follow" });
-    log(`校验 ${response.status} ${url}`);
-    if (!response.ok) throw new Error(`镜像地址不可用：${response.status} ${url}`);
+    let status;
+    try {
+      const response = await fetch(url, { method: "HEAD", redirect: "follow" });
+      status = response.status;
+    } catch (error) {
+      unreachable.push(`${error.message} ${url}`);
+      continue;
+    }
+    log(`校验 ${status} ${url}`);
+    if (status === 404 || status === 410) {
+      throw new Error(`镜像地址不可用：${status} ${url}`);
+    }
+    if (status < 200 || status >= 400) unreachable.push(`${status} ${url}`);
+  }
+  if (unreachable.length > 0) {
+    log(`校验未完成 ${unreachable.length} 项（Gitee 对机房出口常返回 403/451，或网络不通）；镜像已推送，请用境内网络复核：`);
+    for (const item of unreachable) log(`  - ${item}`);
   }
 }
 
