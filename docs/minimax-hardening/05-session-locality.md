@@ -78,7 +78,7 @@ extra_data_json, project_id, history_relative_dir
 | **MiniMax Code** | `~/.minimax/v2/sqlite/runtime-state.sqlite` + `~/.minimax/sessions/` | ❌ | 可见 | **不要（本机共享）** |
 | ZCode | 本地工程目录 | ❌ | — | 不要 |
 | 豆包 | 网页账号态 | — | — | 不适用 |
-| 妙手 | 无 AI 会话 | — | — | 不适用 |
+| 妙手 | `%APPDATA%\catpaw-moon\catpaw-memory-<uid>.db`（文件名带账号 uid） | 按账号分库 | 不迁移，切回原账号仍可见 | 不做（积分只有注册奖励与每月发放，无每日签到） |
 
 ## 4. 已订正的位置
 

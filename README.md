@@ -130,7 +130,7 @@
 | CodeArts（码道） | `~/.codearts/kernel/sessions/`，无账号字段 | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
 | MiniMax Code | `~/.minimax/v2/sqlite/runtime-state.sqlite`（`local_runtime_sessions`，无账号字段） | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
 | 豆包 / ZCode | 网页账号态 / 本地工程目录 | — | 不涉及 | 不支持在工具内切号 |
-| 妙手 | 没有对话记录 | — | 不涉及 | 无 |
+| 妙手 | `%APPDATA%\catpaw-moon\catpaw-memory-<uid>.db`（按账号分库）+ `~/.meituan-catpaw/<uid>/` | 不迁移，切回原账号仍可见 | 不做（积分只有注册奖励与每月发放，无每日签到） | 无，面板里写明原因 |
 
 ### 托盘、后台与提醒
 
