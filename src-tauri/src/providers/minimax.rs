@@ -3,9 +3,13 @@
 //! 协议（已在本机实测）：
 //!   * 登录态：`~/.minimax/auth/<region>/mcode-public/auth.json`，**明文 JSON**，
 //!     含 `accessToken`（`mmoat_`）/ `refreshToken`（`mmort_`）/ `expiresAtMs`；
-//!   * 查状态：`GET  https://agent.minimax.cn/minimax-cloud/api/v1/signin/status`
-//!   * 领取：  `POST https://agent.minimax.cn/minimax-cloud/api/v1/signin/claim`
+//!   * 查状态：`GET  {BASE}/minimax-cloud/api/v1/signin/status`
+//!   * 领取：  `POST {BASE}/minimax-cloud/api/v1/signin/claim`
+//!   * 新版客户端（3.1.27）把默认域名换成 `code.minimax.cn`，旧版用 `agent.minimax.cn`：
+//!     请求优先新域名，网络错误/5xx/404 自动回退旧域名，兼容两套服务端；
 //!   * 两个接口都必须带 `?timezone_id=<IANA>`，否则报 `1406010011 invalid timezone_id`；
+//!   * 2026-12-17 起上游校验桌面客户端参数与签名（`x-timestamp` / `x-signature` / `yy`）：
+//!     缺签名时 claim 仍返回 `claim_result=1`，但**不会真正入账**，status 仍是可领取；
 //!   * 响应包一层 `base_resp.status_code`（0 为成功）与 `data`。
 //!
 //! 面板语义：`days[].status` 1=Upcoming 2=Claimable 3=Claimed 4=Disabled；
@@ -24,9 +28,15 @@ use crate::core::provider::{
 use crate::core::launcher::ClientProcessState;
 use crate::core::tz;
 
-const BASE: &str = "https://agent.minimax.cn";
+/// 新版客户端（3.1.27）的默认域名，优先使用。
+const BASE_PRIMARY: &str = "https://code.minimax.cn";
+/// 旧版客户端域名，作为回退（新版/旧版登录态共用同一套后端）。
+const BASE_FALLBACK: &str = "https://agent.minimax.cn";
+const BASES: [&str; 2] = [BASE_PRIMARY, BASE_FALLBACK];
+const DESKTOP_VERSION: &str = "3.1.27";
 const STATUS_PATH: &str = "/minimax-cloud/api/v1/signin/status";
 const CLAIM_PATH: &str = "/minimax-cloud/api/v1/signin/claim";
+const CREDIT_DETAILS_PATH: &str = "/minimax-cloud/api/v1/credit/details";
 /// OAuth token 端点（刷新 access token 用）。协议来自客户端逆向（app.asar
 /// 的 oauth-client.js / endpoints.js）+ 本机实测，详见 `refresh` 的注释。
 const TOKEN_ENDPOINT: &str = "https://account.minimax.cn/oauth2/token";
@@ -220,6 +230,30 @@ fn file_token_prefix() -> Option<String> {
 /// 身份缓存：`(token 前缀, userID, 昵称)`。token 轮换后前缀变化，自动失效重探。
 static IDENTITY_CACHE: Mutex<Option<(String, String, String)>> = Mutex::new(None);
 
+/// 账号 id → `realUserID` 缓存（签名参数 `user_id` 要的是后者）。
+static REAL_UID_CACHE: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn cached_real_uid(account_id: &str) -> Option<String> {
+    REAL_UID_CACHE
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(id, _)| id == account_id)
+        .map(|(_, uid)| uid.clone())
+}
+
+fn cache_real_uid(account_id: &str, real_uid: &str) {
+    if real_uid.is_empty() {
+        return;
+    }
+    let mut cache = REAL_UID_CACHE.lock().unwrap();
+    if let Some(entry) = cache.iter_mut().find(|(id, _)| id == account_id) {
+        entry.1 = real_uid.to_string();
+    } else {
+        cache.push((account_id.to_string(), real_uid.to_string()));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 凭据落盘钩子（commands 层注入，避免 providers → commands 循环依赖）
 // ---------------------------------------------------------------------------
@@ -251,21 +285,48 @@ fn fetch_cred(provider_id: &str, account_id: &str) -> Option<Value> {
 ///
 /// 协议来自 app.asar 的 `fetchIdentity`（本机实测）：
 /// `GET {BASE}/v1/api/user/info?device_platform=mcode&biz_id=3&app_id=3001…`
-/// → `data.userInfo.{userID, subUserName}`。
-async fn probe_identity(http: &reqwest::Client, token: &str) -> Result<(String, String)> {
-    let url = format!(
-        "{BASE}/v1/api/user/info?device_platform=mcode&biz_id=3&app_id=3001&version_code=22201&unix={}&timezone_offset=-480",
-        chrono::Utc::now().timestamp()
-    );
-    let resp: Value = http
-        .get(&url)
-        .bearer_auth(token)
-        .header("accept", "application/json")
-        .header("accept-language", "zh-CN,zh;q=0.9")
-        .send()
-        .await?
-        .json()
-        .await?;
+/// → `data.userInfo.{userID, subUserName, realUserID}`。
+async fn probe_identity(
+    http: &reqwest::Client,
+    token: &str,
+) -> Result<(String, String, String)> {
+    let mut last_err: Option<anyhow::Error> = None;
+    for base in BASES {
+        let url = format!(
+            "{base}/v1/api/user/info?device_platform=mcode&biz_id=3&app_id=3001&version_code=22201&unix={}&timezone_offset=-480",
+            chrono::Utc::now().timestamp()
+        );
+        let resp = match http
+            .get(&url)
+            .bearer_auth(token)
+            .header("accept", "application/json")
+            .header("accept-language", "zh-CN,zh;q=0.9")
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_server_error() || resp.status().as_u16() == 404 => {
+                last_err = Some(anyhow!("HTTP {}", resp.status().as_u16()));
+                continue;
+            }
+            Ok(resp) => resp,
+            Err(e) => {
+                last_err = Some(anyhow!(e));
+                continue;
+            }
+        };
+        let body: Value = match resp.json().await {
+            Ok(v) => v,
+            Err(e) => {
+                last_err = Some(anyhow!(e));
+                continue;
+            }
+        };
+        return parse_identity_body(&body);
+    }
+    Err(last_err.unwrap_or_else(|| anyhow!("身份探测失败")))
+}
+
+fn parse_identity_body(resp: &Value) -> Result<(String, String, String)> {
     if resp["statusInfo"]["code"].as_i64().unwrap_or(-1) != 0 {
         return Err(anyhow!(
             "身份探测失败：{}",
@@ -283,7 +344,12 @@ async fn probe_identity(http: &reqwest::Client, token: &str) -> Result<(String, 
         .as_str()
         .or_else(|| user["name"].as_str())
         .unwrap_or("");
-    Ok((uid.to_string(), name.to_string()))
+    let real_uid = user["realUserID"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| user["realUserID"].as_i64().map(|v| v.to_string()))
+        .unwrap_or_default();
+    Ok((uid.to_string(), name.to_string(), real_uid))
 }
 
 /// 客户端**当前会话**：`(真实 userID, 昵称, 最新凭据)`。
@@ -324,7 +390,8 @@ pub async fn client_session() -> Option<(String, String, Value)> {
     }
 
     let provider = MiniMaxProvider::new();
-    let (id, name) = probe_identity(&provider.http, token).await.ok()?;
+    let (id, name, real_uid) = probe_identity(&provider.http, token).await.ok()?;
+    cache_real_uid(&id, &real_uid);
     *IDENTITY_CACHE.lock().unwrap() = Some((prefix, id.clone(), name.clone()));
     Some((
         id,
@@ -413,17 +480,97 @@ async fn kick_client_for_fresh_token(account: &Account) -> Option<Value> {
 }
 
 impl MiniMaxProvider {
-    /// 带一次重试的 GET。
+    /// 带一次重试的 GET。`extras` 是接口自己的查询参数（如 `timezone_id`）。
     ///
     /// MiniMax 的 token 约 1 小时过期，客户端续期有几分钟空窗；
     /// 空窗内请求会失败，等 2 秒重读本机登录态再试一次就能恢复。
-    async fn get_json(&self, url: &str, account: &Account, cred: &Value) -> Result<Value> {
-        self.request_with_retry(url, account, cred, false).await
+    async fn get_json(
+        &self,
+        path: &str,
+        extras: &[(&str, String)],
+        account: &Account,
+        cred: &Value,
+    ) -> Result<Value> {
+        self.request_with_retry(path, extras, account, cred, false)
+            .await
     }
 
     /// 带重试的 POST（领取用）。
-    async fn post_json(&self, url: &str, account: &Account, cred: &Value) -> Result<Value> {
-        self.request_with_retry(url, account, cred, true).await
+    async fn post_json(
+        &self,
+        path: &str,
+        extras: &[(&str, String)],
+        account: &Account,
+        cred: &Value,
+    ) -> Result<Value> {
+        self.request_with_retry(path, extras, account, cred, true)
+            .await
+    }
+
+    /// 取签名参数 `user_id` 要用的 `realUserID`（按账号缓存，失败退回 "0"）。
+    async fn resolve_real_uid(&self, account: &Account, token: &str) -> String {
+        if let Some(uid) = cached_real_uid(&account.id) {
+            return uid;
+        }
+        match probe_identity(&self.http, token).await {
+            Ok((_, _, real_uid)) if !real_uid.is_empty() => {
+                cache_real_uid(&account.id, &real_uid);
+                real_uid
+            }
+            _ => "0".to_string(),
+        }
+    }
+
+    /// 发送签名请求：优先新域名，网络错误 / 5xx / 404 时自动回退旧域名。
+    async fn send_with_fallback(
+        &self,
+        signed: &SignedParams,
+        token: &str,
+        is_post: bool,
+    ) -> Result<reqwest::Response> {
+        let mut server_error: Option<reqwest::Response> = None;
+        let mut last_err: Option<anyhow::Error> = None;
+        for base in BASES {
+            let url = format!("{base}{}", signed.path_with_query);
+            let sent = if is_post {
+                self.http
+                    .post(&url)
+                    .bearer_auth(token)
+                    .header("accept", "application/json")
+                    .header("content-type", "application/json")
+                    .header("x-timestamp", signed.timestamp.to_string())
+                    .header("x-signature", &signed.signature)
+                    .header("yy", &signed.yy)
+                    .json(&json!({}))
+                    .send()
+                    .await
+            } else {
+                self.http
+                    .get(&url)
+                    .bearer_auth(token)
+                    .header("accept", "application/json")
+                    .header("accept-language", "zh-CN,zh;q=0.9")
+                    .header("x-timestamp", signed.timestamp.to_string())
+                    .header("x-signature", &signed.signature)
+                    .header("yy", &signed.yy)
+                    .send()
+                    .await
+            };
+            match sent {
+                Ok(resp) if resp.status().is_server_error() || resp.status().as_u16() == 404 => {
+                    server_error = Some(resp);
+                    last_err = None;
+                }
+                Ok(resp) => return Ok(resp),
+                Err(e) => {
+                    last_err = Some(anyhow!(e));
+                }
+            }
+        }
+        if let Some(resp) = server_error {
+            return Ok(resp);
+        }
+        Err(last_err.unwrap_or_else(|| anyhow!("请求失败")))
     }
 
     /// 统一的请求 + 重试。
@@ -438,7 +585,8 @@ impl MiniMaxProvider {
     /// （并落盘）再用新 token 重试；刷新也救不回来才如实报错。
     async fn request_with_retry(
         &self,
-        url: &str,
+        path: &str,
+        extras: &[(&str, String)],
         account: &Account,
         cred: &Value,
         is_post: bool,
@@ -458,24 +606,9 @@ impl MiniMaxProvider {
 
         loop {
             let token = current_token(account, &cred)?;
-            let result = if is_post {
-                self.http
-                    .post(url)
-                    .bearer_auth(&token)
-                    .header("accept", "application/json")
-                    .header("content-type", "application/json")
-                    .json(&json!({}))
-                    .send()
-                    .await
-            } else {
-                self.http
-                    .get(url)
-                    .bearer_auth(&token)
-                    .header("accept", "application/json")
-                    .header("accept-language", "zh-CN,zh;q=0.9")
-                    .send()
-                    .await
-            };
+            let real_uid = self.resolve_real_uid(account, &token).await;
+            let signed = build_signed_params(path, extras, &account.id, &real_uid, is_post);
+            let result = self.send_with_fallback(&signed, &token, is_post).await;
 
             match result {
                 Ok(resp) if resp.status().is_success() => {
@@ -659,13 +792,146 @@ fn current_token(account: &Account, cred: &Value) -> Result<String> {
 
 // （记录键 hash 当账号 id 的做法已删 —— 它是设备级的，正是多账号覆盖事故的根因）
 
-/// 极简 percent-encode（只有时区名需要处理 `/`）。
-fn urlenc(value: &str) -> String {
+/// 一次带签名的请求参数。
+struct SignedParams {
+    path_with_query: String,
+    timestamp: i64,
+    signature: String,
+    yy: String,
+}
+
+/// 按桌面客户端 `request.interceptors` 的协议拼公共查询参数与签名头。
+///
+/// 2026-12-17 实测：upload 的 claim 接口开始校验这套客户端签名。缺签名时
+/// 仍返回 `claim_result=1`，但积分不入账、status 仍是可领取（两个账号都中招）。
+fn build_signed_params(
+    path: &str,
+    extras: &[(&str, String)],
+    account_id: &str,
+    real_user_id: &str,
+    is_post: bool,
+) -> SignedParams {
+    let timestamp = chrono::Utc::now().timestamp();
+    let offset = chrono::Local::now().offset().local_minus_utc();
+    let os_name = match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    };
+    let user_id = if real_user_id.is_empty() {
+        "0"
+    } else {
+        real_user_id
+    };
+    let mut params: Vec<(&str, String)> = vec![
+        ("device_platform", "web".to_string()),
+        ("biz_id", "3".to_string()),
+        ("app_id", "3001".to_string()),
+        ("version_code", "22201".to_string()),
+        ("unix", timestamp.to_string()),
+        ("timezone_offset", offset.to_string()),
+        ("is_desktop", "1".to_string()),
+        ("desktop_version", DESKTOP_VERSION.to_string()),
+        ("sys_language", "zh".to_string()),
+        ("lang", "zh".to_string()),
+        ("device_id", device_id_for(account_id)),
+        ("os_name", os_name.to_string()),
+        ("browser_name", "Chrome".to_string()),
+        ("user_id", user_id.to_string()),
+        ("screen_width", "1920".to_string()),
+        ("screen_height", "1080".to_string()),
+    ];
+    for (key, value) in extras {
+        params.push((key, value.clone()));
+    }
+    params.push(("client", "desktop".to_string()));
+
+    let query = params
+        .iter()
+        .map(|(k, v)| {
+            format!(
+                "{}={}",
+                encode_query_component(k),
+                encode_query_component(v)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("&");
+    let path_with_query = if path.contains('?') {
+        format!("{path}&{query}")
+    } else {
+        format!("{path}?{query}")
+    };
+
+    // 客户端 GET 无 body、POST 体是 "{}"；yy 的 body 槽位两种情况都按 "{}" 算。
+    let (signature, yy) = sign_payload(&path_with_query, timestamp, is_post);
+
+    SignedParams {
+        path_with_query,
+        timestamp,
+        signature,
+        yy,
+    }
+}
+
+fn sign_payload(path_with_query: &str, timestamp: i64, is_post: bool) -> (String, String) {
+    let body = if is_post { "{}" } else { "" };
+    let signature = md5_hex(&format!("{timestamp}I*7Cf%WZ#S&%1RlZJ&C2{body}"));
+    let yy = md5_hex(&format!(
+        "{}_{}{}ooui",
+        encode_uri_component(path_with_query),
+        "{}",
+        md5_hex(&timestamp.to_string())
+    ));
+    (signature, yy)
+}
+
+fn md5_hex(input: &str) -> String {
+    use md5::{Digest, Md5};
+    hex::encode(Md5::digest(input.as_bytes()))
+}
+
+/// 稳定给每个账号一个 8 位 `device_id`（客户端是按会话随机生成）。
+fn device_id_for(account_id: &str) -> String {
+    use md5::{Digest, Md5};
+    let digest = Md5::digest(account_id.as_bytes());
+    let n = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
+    format!("{:08}", 10_000_000 + (n % 90_000_000))
+}
+
+/// 对齐 JS `encodeURIComponent`。
+fn encode_uri_component(value: &str) -> String {
     value
         .chars()
         .map(|c| match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => c.to_string(),
-            _ => format!("%{:02X}", c as u32),
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '('
+            | ')' => c.to_string(),
+            _ => {
+                let mut buf = [0u8; 4];
+                c.encode_utf8(&mut buf)
+                    .bytes()
+                    .map(|b| format!("%{b:02X}"))
+                    .collect()
+            }
+        })
+        .collect()
+}
+
+/// 对齐 JS `URLSearchParams.toString()` 的单字段编码。
+fn encode_query_component(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| match c {
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '*' => c.to_string(),
+            ' ' => "+".to_string(),
+            _ => {
+                let mut buf = [0u8; 4];
+                c.encode_utf8(&mut buf)
+                    .bytes()
+                    .map(|b| format!("%{b:02X}"))
+                    .collect()
+            }
         })
         .collect()
 }
@@ -758,10 +1024,8 @@ impl Provider for MiniMaxProvider {
     }
 
     async fn status(&self, account: &Account, cred: &Value) -> Result<CheckinStatus> {
-        let tz = urlenc(&tz::iana_timezone());
-        let url = format!("{BASE}{STATUS_PATH}?timezone_id={tz}");
-
-        let body: Value = self.get_json(&url, account, cred).await?;
+        let extras = [("timezone_id", tz::iana_timezone())];
+        let body: Value = self.get_json(STATUS_PATH, &extras, account, cred).await?;
 
         check_base_resp(&body)?;
 
@@ -819,10 +1083,8 @@ impl Provider for MiniMaxProvider {
     }
 
     async fn claim(&self, account: &Account, cred: &Value) -> Result<ClaimOutcome> {
-        let tz = urlenc(&tz::iana_timezone());
-        let url = format!("{BASE}{CLAIM_PATH}?timezone_id={tz}");
-
-        let body: Value = self.post_json(&url, account, cred).await?;
+        let extras = [("timezone_id", tz::iana_timezone())];
+        let body: Value = self.post_json(CLAIM_PATH, &extras, account, cred).await?;
 
         check_base_resp(&body)?;
 
@@ -843,7 +1105,6 @@ impl Provider for MiniMaxProvider {
     }
 
     async fn quota(&self, account: &Account, cred: &Value) -> Result<Quota> {
-        let tz = urlenc(&tz::iana_timezone());
         // credit/details 是**分页接口**：默认每页 20 条，`total_count` 才是全部批次总数。
         // 只取第一页会漏掉旧批次（正是真实消耗所在的批次），导致余额/消耗对不上
         // （2026-12-03 真机实证：total_count=29，第一页只算出 11000/消耗 0，
@@ -851,17 +1112,26 @@ impl Provider for MiniMaxProvider {
         const PAGE_SIZE: u32 = 50;
         const MAX_PAGES: u32 = 20;
 
-        let url = format!("{BASE}/minimax-cloud/api/v1/credit/details?timezone_id={tz}&page_size={PAGE_SIZE}");
-        let body: Value = self.get_json(&url, account, cred).await?;
+        let tz = tz::iana_timezone();
+        let extras = [
+            ("timezone_id", tz.clone()),
+            ("page_size", PAGE_SIZE.to_string()),
+        ];
+        let body: Value = self.get_json(CREDIT_DETAILS_PATH, &extras, account, cred).await?;
         check_base_resp(&body)?;
 
         let mut details = body["details"].as_array().cloned().unwrap_or_default();
         let total_count = body["total_count"].as_i64().unwrap_or(details.len() as i64).max(0) as usize;
         let mut page: u32 = 2;
         while details.len() < total_count && page <= MAX_PAGES {
-            let page_url =
-                format!("{BASE}/minimax-cloud/api/v1/credit/details?timezone_id={tz}&page_size={PAGE_SIZE}&page={page}");
-            let page_body: Value = self.get_json(&page_url, account, cred).await?;
+            let page_extras = [
+                ("timezone_id", tz.clone()),
+                ("page_size", PAGE_SIZE.to_string()),
+                ("page", page.to_string()),
+            ];
+            let page_body: Value = self
+                .get_json(CREDIT_DETAILS_PATH, &page_extras, account, cred)
+                .await?;
             check_base_resp(&page_body)?;
             let part = page_body["details"].as_array().cloned().unwrap_or_default();
             if part.is_empty() {
@@ -1080,12 +1350,13 @@ impl MiniMaxProvider {
         let expires_in = body["expires_in"].as_i64().unwrap_or(3600);
 
         // 身份用 token 实测（和导入/捕获同一条路径）
-        let (id, name) = probe_identity(&self.http, access).await.unwrap_or_default();
+        let (id, name, real_uid) = probe_identity(&self.http, access).await.unwrap_or_default();
         if id.is_empty() {
             return Err(anyhow!(
                 "授权成功但拿不到账号身份（user/info 接口异常），请稍后重试"
             ));
         }
+        cache_real_uid(&id, &real_uid);
         let account = Account {
             id,
             provider: "minimax".to_string(),
@@ -1434,10 +1705,9 @@ mod tests {
             .credential("minimax", &account.id)
             .expect("凭据解密失败");
         let provider = MiniMaxProvider::new();
-        let tz = urlenc(&tz::iana_timezone());
-        let url = format!("{BASE}{STATUS_PATH}?timezone_id={tz}");
+        let extras = [("timezone_id", tz::iana_timezone())];
         let body: Value = provider
-            .get_json(&url, &account, &cred)
+            .get_json(STATUS_PATH, &extras, &account, &cred)
             .await
             .expect("签到状态请求失败");
         eprintln!("{}", serde_json::to_string_pretty(&body).unwrap());
@@ -1459,5 +1729,58 @@ mod tests {
         assert!(!ClientLoginState::Unknown.allow_self_refresh(ClientProcessState::Running));
         assert!(ClientLoginState::Unknown.allow_self_refresh(ClientProcessState::Absent));
         assert!(!ClientLoginState::Unknown.allow_self_refresh(ClientProcessState::Unknown));
+    }
+
+    #[test]
+    fn 客户端签名算法与桌面客户端一致() {
+        assert_eq!(md5_hex("abc"), "900150983cd24fb0d6963f7d28e17f72");
+        let path_with_query = "/minimax-cloud/api/v1/signin/claim?device_platform=web&timezone_id=Asia%2FShanghai&client=desktop";
+        let ts = 1797475546;
+        let (post_sig, yy) = sign_payload(path_with_query, ts, true);
+        assert_eq!(post_sig, "9f67a41b64ec0daf8e302c6b19941ace");
+        assert_eq!(yy, "75f8670810a4b9095cfb4ff18c4e7eb7");
+        let (get_sig, _) = sign_payload(path_with_query, ts, false);
+        assert_eq!(get_sig, "827d9cfed14892e03dad61a98f6d5ad4");
+        assert_eq!(
+            encode_uri_component(path_with_query),
+            "%2Fminimax-cloud%2Fapi%2Fv1%2Fsignin%2Fclaim%3Fdevice_platform%3Dweb%26timezone_id%3DAsia%252FShanghai%26client%3Ddesktop"
+        );
+    }
+
+    #[test]
+    fn 签名请求包含客户端校验参数() {
+        let signed = build_signed_params(
+            STATUS_PATH,
+            &[("timezone_id", "Asia/Shanghai".to_string())],
+            "7bD8o6bZVMAg",
+            "570025187764355072",
+            false,
+        );
+        assert!(signed.path_with_query.starts_with(STATUS_PATH));
+        for part in [
+            "device_platform=web",
+            "biz_id=3",
+            "app_id=3001",
+            "is_desktop=1",
+            "device_id=",
+            "user_id=570025187764355072",
+            "timezone_id=Asia%2FShanghai",
+            "client=desktop",
+        ] {
+            assert!(
+                signed.path_with_query.contains(part),
+                "缺少参数 {part}：{}",
+                signed.path_with_query
+            );
+        }
+        // 同一账号的 device_id 稳定，不同账号不同
+        assert_eq!(
+            device_id_for("7bD8o6bZVMAg"),
+            device_id_for("7bD8o6bZVMAg")
+        );
+        assert_ne!(
+            device_id_for("7bD8o6bZVMAg"),
+            device_id_for("1w4gAVe2NJRj")
+        );
     }
 }
