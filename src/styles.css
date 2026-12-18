@@ -1595,7 +1595,8 @@ button:disabled {
   color: var(--text);
 }
 .credits-body {
-  flex: 1;
+  /* 基准取内容高度：macOS 26 的 WebKit 在 auto 高度的 dialog 里会把 flex:1（0% 基准）算成 0，导致主体塌陷 */
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   padding: 16px 20px;
