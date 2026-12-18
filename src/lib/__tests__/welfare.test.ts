@@ -88,7 +88,7 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     expect(w.benefits.map((b) => b.kind)).toEqual(["daily", "signup", "monthly"]);
     expect(w.benefits[0].label).toBe("单账号 +100 积分/日");
     expect(w.benefits[0].modeText).toBe("自动领取");
-    expect(w.benefits[1].label).toBe("注册送 1,500 积分");
+    expect(w.benefits[1].label).toBe("注册送 1,000 积分");
     expect(w.benefits[1].modeText).toBe("自动到账");
     expect(w.benefits[2].label).toBe("每月 +500 积分");
     expect(w.benefits[2].modeText).toBe("自动到账");

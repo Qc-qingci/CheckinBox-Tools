@@ -290,7 +290,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
     expect(within(brief).getByText("每日")).toBeInTheDocument();
     expect(within(brief).getByText("单账号每日福利")).toBeInTheDocument();
     expect(within(brief).getByText("自动领取")).toBeInTheDocument();
-    expect(within(brief).getByText("注册送 1,500 积分")).toBeInTheDocument();
+    expect(within(brief).getByText("注册送 1,000 积分")).toBeInTheDocument();
     expect(within(brief).getByText("每月 +500 积分")).toBeInTheDocument();
     expect(within(brief).queryByText(/邀好友/)).not.toBeInTheDocument();
     const modelsRow = within(brief).getByText("免费模型").parentElement!;

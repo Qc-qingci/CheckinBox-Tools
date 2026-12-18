@@ -88,7 +88,8 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
   trae: {
     unit: "积分",
     dailyMode: "auto",
-    signup: 1500,
+    // 官方《套餐与计费》当前口径：新用户注册一次性赠送 1,000 积分（历史曾为 1,500）
+    signup: 1000,
     monthly: 500,
   },
   doubao: {

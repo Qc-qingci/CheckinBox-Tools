@@ -86,7 +86,8 @@ Content-Type: application/json
 ```
 
 `total_balance` 只做交叉校验。`user_entitlement_pack_list` 里：
-- `group_name = "每日签到"`：`quota.credits_limit = 100`，31 天有效；
+- `group_name = "每日签到"`：`quota.credits_limit` 由上游按账号实时返回（2026-11-17 实测时为 100；
+  **2026-12-14 起官方调整为免费用户 50 / 付费会员 150**，31 天有效）；
 - `group_name = "每月登录积分"`：`quota.credits_limit = 500`，自然月有效；
 - “免费”基础包没有 `credits_limit`，跳过。
 
@@ -198,13 +199,13 @@ Trae 的 RT 是否轮换、旧值是否立即失效尚未实测。为避免把�
 - `tc` 解密能得到 token / refreshToken / userId / 昵称 / 设备密钥；
 - 状态查询：未签 `checked_in=false`、`credits=100`、`enable=true`；
 - 真实 claim：`code=0`，余额 500→600，状态变 `checked_in=true`；
-- 积分包解析：每日 100 + 每月 500；
+- 积分包解析：每日 100 + 每月 500（2026-11-17 调整前的实测值；2026-12-14 起每日已调为 50 / 150）；
 - ECDSA DER 签名可被本地公钥验证；
 - 换号预检：目标账号 `CheckLogin=false` 时拒绝写入，当前客户端重新拉起并保持原账号登录；
 - 浏览器 OAuth：PKCE + 本地回调 + v3 AuthCode 交换成功；OAuth token 绑定客户端同一把设备密钥；
 - A↔B↔A 切换成功，`storage.json` 按代备份，`conversation-tips` / `ModularData` 等会话目录
   **文件保留未清空**（但列表按账号过滤，切过去看到的是空列表，见 §10），两个账号都可继续签到/续期；
-- 多账号签到：A 用真机号、B 用同源衍生号，同机同日各 +100，未触发 9074/9095；
+- 多账号签到：A 用真机号、B 用同源衍生号，同机同日各 +100（调整前），未触发 9074/9095；
 - v3 刷新（DeviceProof）真机成功：用 OAuth 独立凭据刷新后，新 token 已回写账号池。
 
 未验证：
