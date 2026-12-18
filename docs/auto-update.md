@@ -33,6 +33,7 @@ SmartScreen 的「未知发布者」。
     "updater": {
       "pubkey": "<minisign 公钥>",
       "endpoints": [
+        "https://gitee.com/skyblueee_1024/CheckinBox-Tools/raw/update/latest-cn.json",
         "https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest/download/latest.json"
       ]
     }
@@ -47,11 +48,14 @@ SmartScreen 的「未知发布者」。
 
 1. 更新 `package.json` 版本。
 2. 更新 `CHANGELOG.md` 对应版本段落（缺失会导致 workflow 失败）。
-3. `npm run sync-version` 同步 `tauri.conf.json`、`Cargo.toml`、lock 文件。
+3. `node scripts/sync-version.mjs` 同步 `tauri.conf.json`、`Cargo.toml`、lock 文件。
 4. 打 `v<version>` tag 并推送，触发 `.github/workflows/release.yml`。
-5. workflow 构建 NSIS/MSI、生成 `.sig` 和 `latest.json`，创建**草稿** Release。
-6. 校验草稿资产后手动发布；`releases/latest` 只读取已发布的 Release。
-7. 发布后可再发一个 `v0.2.1` 验证真实更新链路。
+5. workflow 构建 NSIS/MSI、生成 `.sig` 和 `latest.json`，创建草稿 Release 并上传全部资产；
+   随后同步 Gitee Release 与 `update/latest-cn.json`。
+6. Gitee 同步成功后 workflow 自动执行 `gh release edit <tag> --draft=false --latest` 公开 Release；
+   `releases/latest` 只读取已发布的 Release。
+7. Gitee 同步因网络抖动（DNS 失败 / `fetch failed`）失败时，Release 会保持草稿、公开步骤被跳过；
+   此时可 `gh run rerun <run-id> --failed` 重试，**不要重跑已公开的 Release**（可能被置回草稿）。
 
 本地生成安装包 + updater 签名：
 

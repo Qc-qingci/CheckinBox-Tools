@@ -1,6 +1,11 @@
 # D｜配额数据源对齐上游会员接口
 
 > 编号 D · 状态：**暂缓（2026-11-12 决定不接入）** · 风险等级：低 · 归属：`docs/minimax-hardening/`
+>
+> **后续变更（2026-12-03 / 2026-12-17）**：本地配额仍用 `credit/details`，但已按 `total_count`
+> 翻页取全，并在 v0.3.0 起按签到赠送 / 购买输出 `credit_groups`（所以下文「分页可能被截断」
+> 「`credit_groups` 恒空」和旧行号已过时，仅保留作 D 暂缓的背景）。请求现在带客户端签名，
+> 域名优先 `code.minimax.cn`、失败回退 `agent.minimax.cn`。
 
 ## 一句话结论
 
@@ -15,11 +20,12 @@
 `src-tauri/src/providers/minimax.rs:677-744`：
 
 ```
-GET https://agent.minimax.cn/minimax-cloud/api/v1/credit/details?timezone_id=<iana>
+GET https://code.minimax.cn/minimax-cloud/api/v1/credit/details?timezone_id=<iana>&page_size=50&page=<N>
+   （失败回退 https://agent.minimax.cn；2026-12-17 起请求带客户端签名）
    ↓
-body["details"]        ← 顶层（不是 data.details，这个结论是对的）
+body["details"]        ← 顶层（不是 data.details，这个结论是对的）；按 total_count 翻页合并
    ↓ 每条 → CreditItem { credit_type, granted, consumed, remaining, granted_at_ms, expire_at_ms }
-Quota { total_granted, total_consumed, total_remaining, items, message, credit_groups: [] }
+Quota { total_granted, total_consumed, total_remaining, items, message, credit_groups: [签到赠送 / 购买] }
 ```
 
 `credit_type`：`1 = 购买（purchased）`、`2 = 签到赠送（free）`（`minimax.rs:685-691`）。

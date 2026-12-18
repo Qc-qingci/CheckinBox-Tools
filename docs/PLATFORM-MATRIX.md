@@ -13,7 +13,7 @@
 | 托盘 / 单实例 | ✅ | ✅ | Tauri 插件自带 mac 支持 |
 | 系统时区 → IANA | ✅ 注册表 + 映射表 | ✅ `/etc/localtime` | `core/platform/timezone.rs`；两边都在，取不到才回落 `Asia/Shanghai` |
 | 开机自启 | ✅ 注册表 | 🔜 LaunchAgent | `tauri-plugin-autostart` 自带 mac 实现，待验证 |
-| 应用内自动更新 | ✅ | 🔜 | Tauri updater 支持 mac，但分发必须签名+公证 |
+| 应用内自动更新 | ✅ | ⚠️ 只提示手动下载 | mac 不做应用内安装（未签名 `.app` 替换行为不可控）；清单里有 `darwin-*` 产物时会提示下载新版 dmg 覆盖安装 |
 | 更新提示 / 版本迁移弹窗 | ✅ | ✅ 已屏蔽 | mac 上 `installKind` 报 `macos`，前端不弹「便携版」提示（那套文案只对 Windows 有意义） |
 | 分发签名 | 未签名可用 | ❌ 待办 | mac 陌生用户安装必须 Apple Developer（$99/年）+ notarize |
 
@@ -43,7 +43,7 @@
 | Qoder CN | ✅ | ✅ 额度已实测；切号已实测（双向） | 数据目录走 `platform::appdata`（mac `~/Library/Application Support/com.qodercn.app.stable`）；`auth.v1.dat` 的钥匙串服务名是 `Qoder CN App Safe Storage`（目录名是包名，需单独映射）；会话库无账号归属列，本机共享、不搬历史 |
 | CodeArts（码道） | ✅ | ✅ 签到/额度/导入/切号已实测（2026-12-03 双向切号，留两份备份） | `~/Library/Application Support/codearts`（`platform::appdata`）；`secretStorage` 已能解/加密回写。注意：客户端**从未运行过**时读不到 `Local State`，签到会报「读取码道本机密钥失败」，跑过一次客户端后恢复；旧版授权凭据（缺 `client_id`）不能作为切号目标 |
 | Trae CN | ✅ 签到/切号/迁移 | ✅ 签到/导入/切号已实测（2026-12-03 双向切号 Skyblueee_3360 ⇄ Skyblueee，GUI 点击链路 + 多代备份可回滚） | 登录态写入 `~/Library/Application Support/Trae CN/User/globalStorage/storage.json`；**会话迁移永久不支持**：密钥是按安装随机生成的 32 字节，只存在于客户端进程内存，SIP 禁读 → 读写不了 SQLCipher 会话库。UI 不显示开关，切号时自动跳过 |
-| 豆包 | ✅ 导入/状态 | ✅ 导入/状态额度/关开客户端已实测 | userData 两端布局不同：Windows `%LOCALAPPDATA%\Doubao\User Data`，macOS 直接是 `~/Library/Application Support/Doubao`（无 `User Data` 层）；mac 应用包名是 `Doubao.app`（不是「豆包.app」），launcher 的 app_name 已对齐 |
+| 豆包 | ✅ 导入/状态/自动签到（Win 本地观察中） | ✅ 导入/状态额度/关开客户端已实测；自动签到未在 mac 实测 | userData 两端布局不同：Windows `%LOCALAPPDATA%\Doubao\User Data`，macOS 直接是 `~/Library/Application Support/Doubao`（无 `User Data` 层）；mac 应用包名是 `Doubao.app`（不是「豆包.app」），launcher 的 app_name 已对齐。自动签到依赖本机 Edge / Chrome / Chromium（已写 mac 应用路径探测）；未安装时返回失败提示并回退手动确认 |
 
 ## 已知问题（跨平台共性，与 mac 无关）
 
@@ -53,13 +53,13 @@
 
 ## 里程碑
 
-- [x] **M1 编译通过**：`feat/macos` 在 CI macos runner 上 `cargo check --lib` 绿；
-  2026-12-03 本地 arm64 复验：`cargo check`（lib + bin）零告警、`cargo test --lib` **193 passed / 0 failed**
-- [~] **M2 P0 三平台**：MiniMax / WorkBuddy / 妙手 / ZCode / 码道 的导入、状态与额度已在 mac 真机跑通；
-      MiniMax / WorkBuddy / Trae 切号已实测；剩下 MiniMax「领取」、码道换号（需浏览器授权账号）
+- [x] **M1 编译通过**：`master`（原 `feat/macos` 已合并）在 CI macos runner 上 `cargo check --lib` 绿；
+  2026-12-03 本地 arm64 复验：`cargo check`（lib + bin）零告警、`cargo test --lib` 通过
+- [x] **M2 平台业务（v0.2.9 起随 dmg 发版）**：MiniMax / WorkBuddy / 妙手 / ZCode / 码道 / Qoder / Trae / 豆包
+      的导入、状态/额度与（可切号平台的）换号已随版本发布；个别平台的能力边界与 mac 实测记录见本表「各平台业务功能」
 - [x] **M3 凭据层**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
       Electron safeStorage 也补齐（`platform::safe_storage`：钥匙串 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC 固定 IV）
-- [~] **M4 发版**：**仅支持 Apple Silicon（M 系列），Intel Mac 不支持**。CI 已加 `macos` job（先出 dmg → artifact → Windows 那个 release job
+- [~] **M4 发版（双端同 tag 已跑通，剩签名公证）**：**仅支持 Apple Silicon（M 系列），Intel Mac 不支持**。CI 已加 `macos` job（先出 dmg → artifact → Windows 那个 release job
       一并挂到 GitHub Release 和 Gitee 镜像），tag 一次出双端包。**仍需 Apple Developer
       签名 + 公证**：脚本对 .app 做 ad-hoc 签名（自洽但非可信），用户首次打开显示「无法验证开发者」，
       右键「打开」即可；没有这层 ad-hoc，签名与包内容不一致，网络下载后会被判「已损坏」。

@@ -3,7 +3,7 @@
 > 这份文档面向**接手这个项目的人或 AI**。目标是：读完它 + `README.md`，就能在没有
 > 原作者在场的情况下继续开发、排查、发布。
 >
-> 最后更新：2026-12-07 · 版本 `0.3.0` · 主线 `master`（macOS 支持已并入 master）
+> 最后更新：2026-12-17 · 版本 `0.3.3` · 主线 `master`（Windows + macOS 双端同一主线）
 
 ---
 
@@ -12,41 +12,34 @@
 - **是什么**：Windows 桌面工具（Tauri 2 + React 18 + Rust），把本机已登录的 AI 编程客户端
   接进来，统一看积分 + 按平台自己的活动刷新时刻自动签到 + 看流水和趋势。
 - **现在能跑**：**8 个平台**接入完成 —— 自动签到：WorkBuddy、MiniMax Code、Trae CN、
-  CodeArts（华为码道）、Qoder CN（排在自动签到区最后，免费老用户已停发但新注册 / 付费
-  用户每日可领）；需手动领取（只展示 + 提醒）：豆包、ZCode；仅查看额度：妙手。
+  CodeArts（华为码道）、豆包、Qoder CN（排在自动签到区最后，免费老用户已停发但新注册 / 付费
+  用户每日可领）；需手动领取（只展示 + 提醒）：ZCode；仅查看额度：妙手。
   账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和 NSIS/MSI 安装包。
-- **0.3.0（2026-12-07，待发布）**：界面全面翻新——浅色 / 深色双主题、晨光蛋托封面、
+- **0.3.4（本地观察中，未发版）**：豆包恢复自动签到 —— 改用本机 Edge / Chrome 无头打开官方活动页
+  点击，不再直接调 `landing/checkin`；2026-12-18 首次自动签到 +200 到账，继续观察几天（含周一翻倍）。
+  说明文档需写明：遇平台风控可能返回 `710010702` 失败，少数情况下当天资格暂不可领取（次日重置）。
+  发布前还需把「每账号每天只点击一次」从内存守卫改成持久化记录。
+- **0.3.3（2026-12-17，已发布）**：修复 MiniMax Code 请求签名校验导致的「签到显示成功但积分未到账 / 状态仍未签到」，
+  并适配 3.1.27 新域名（优先 `code.minimax.cn`，失败回退 `agent.minimax.cn`）；订正妙手会话存储文案。
+  镜像站正在从 Qoder 迁到 MiniMax Code 托管站点（新地址 `https://2i6tw9xlniltg.space.mcode.cn/`，随下一版发版生效）。
+- **0.3.2（2026-12-15，已发布）**：适配 WorkBuddy 5.13 登录态迁移到 `~/.workbuddy/auth`，修复切号不生效 / 会话变空。
+- **0.3.1（2026-12-11，已发布）**：Trae CN 免费模型从官方活动文档实时核对（Kuka-T 限免）。
+- **0.3.0（2026-12-07，已发布）**：界面全面翻新——浅色 / 深色双主题、晨光蛋托封面、
   精致微交互与 macOS 沉浸式标题栏；账号迁移兼容 Cockpit Tools，多平台积分统一分组展示。
 - **0.2.10（2026-12-05，已发布）**：额度到期徽标与 7 天提醒；修复 WorkBuddy 5.12+ 本机导入与
   镜像更新签名校验失败。
 - **0.2.9（2026-12-04，已发布）**：正式支持 macOS（Apple Silicon），dmg 分发；修复 Trae 多账号
   签到设备号冲突、MiniMax Code 自动拉起客户端续期与积分分页统计。
-- **0.2.8（2026-12-03，已发布）**：紧急修复——换号后无法在 WorkBuddy 分组新建会话：
-  迁移漏了分组表归属 + `deleted_at=-1` 哨兵未识别（上游 cockpit-tools 同样存在，均未修）。
-- **0.2.7（2026-12-03，已发布）**：Trae CN 换号**保留聊天记录**（默认开启）、**换电脑迁移账号**
-  （加密导出 / 预览导入 / cockpit 兼容包）；修复 Trae 切号未登录、会话不可见、账号重复与导出丢 uid；
-  账号池写入加三道保护；设置「说明」重写。
-- **0.2.6（2026-11-30，已发布）**：CodeArts（华为码道）支持**浏览器授权多账号**与
-  **一键切换客户端账号**；每个号独立凭据、独立续期，客户端切到别的号不影响其他号签到；
-  切走前捕获客户端最新整份会话，避免共用 `refresh_token` 互相挤掉。修复豆包领取后
-  剩余积分显示为 0（千分位数字解析失败）。README 明确区分官网 / 国内镜像站 / Gitee 下载，
-  镜像站目录改为 `site-mirror/` 且不再纳入版本库。
-- **0.2.5（2026-11-29，已发布）**：修复新版本检测被 6 小时间隔挡住
-  （启动 1 分钟后必查一次，挂机每 30 分钟复查间隔）；更新源可选（自动 / Gitee 国内镜像 /
-  GitHub，自动优先 Gitee、失败回退 GitHub）；侧栏左下角快捷「检查更新」；公告多源
-  （Gitee → GitHub Pages → 内置）并支持换行完整显示；便携版下载与发布页改指 Gitee；
-  发版流程同步 Gitee Release 与 `update` 分支清单。**v0.2.4 及更早版本没有多源能力，
-  需要手动下载一次 v0.2.5。**
-- **0.2.4（2026-11-29，已本地提交、待 push）**：CodeArts（华为码道）整条接入
-  （自动领每日 50 积分 + 积分套餐余额 + 登录态自动续期 + 改名与图标）；ZCode 多账号、
-  周末福利探测、多模型额度；默认全平台三处显示；Qoder CN 归入自动签到（排最后）；
-  WorkBuddy 换号同步放行 junction；文档与官网截图按三区分组刷新。见 §9 顶部。
-- **MiniMax 链路已加固**（2026-11-12）：客户端运行态三态守卫、多代备份可回滚、
-  设备授权导入锚定登录态路径；人工回归全项通过。设计与实施记录见 `docs/minimax-hardening/`。
+- **0.2.4 ~ 0.2.8（2026-11-29 ~ 12-03，已发布）**：CodeArts（华为码道）多账号 / 切号 / 自动续期；
+  Trae CN 换号保留会话、换电脑账号迁移、WorkBuddy 5.11/5.12 适配、Gitee 多源自动更新等。
+  历史细节见 `CHANGELOG.md` 与 §9 归档。
+- **MiniMax 链路已加固**：客户端运行态三态守卫、多代备份可回滚、
+  设备授权导入锚定登录态路径；2026-12-17 补充请求签名与双域名回退。设计与实施记录见 `docs/minimax-hardening/`。
 - **最大不确定性**：所有接口都是**客户端内部非公开接口**，没有文档、没有契约、随时可能变。
   代码里每处协议都写了实测结论，改之前先读注释。
-- **最需要注意的约束**：`master` 仍是**纯 Windows** 项目（凭据用 DPAPI 加密）；macOS 适配在
-  `feat/macos` 分支推进，进度以 `docs/PLATFORM-MATRIX.md` 为准，合并前不得影响 Windows 发版。
+- **最需要注意的约束**：`master` 同时包含 Windows 与 macOS（macOS 自 v0.2.9 起随版本发布），
+  发版 tag 打在同一主线；平台差异与支持状态以 `docs/PLATFORM-MATRIX.md` 为准，新增平台分支只允许写在
+  `core/platform/` 与 provider 的平台子模块里（见 `AGENTS.md`）。
 - **数据目录**：2026-10-29 起为 `%APPDATA%\CheckinBox\`，旧目录 `AgentCheckinTools`
   首次启动时自动复制迁移（见 §5 / §7）。
 
@@ -55,15 +48,17 @@
 ## 2. 定位与边界
 
 **做**：本机客户端的登录态复用、每日领取、积分/趋势展示、自动调度、签到流水、
-客户端换号、系统托盘常驻。当前 **8 个平台**接入（自动签到 5：WorkBuddy / MiniMax /
-Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 2：豆包 / ZCode；
+客户端换号、系统托盘常驻。当前 **8 个平台**接入（自动签到 6：WorkBuddy / MiniMax /
+Trae CN / CodeArts（华为码道）/ 豆包 / Qoder CN（排最后）；需手动领取 1：ZCode；
 仅查看额度 1：妙手），按「能不能自动领」三区分组展示；自动更新（NSIS 安装版，
 2026-11-18 接入）。
 
 **不做**（刻意的）：
 
 - ~~不做 Trae~~ → 2026-11-17 起已接入 Trae CN；多账号与换号在后续阶段补。
-- **不代签豆包**：官方活动页要求前端 SDK 生成风控字段（`710010702`），只展示 + 提醒。
+- **不做豆包纯 HTTP 代签**：`landing/checkin` 的 `biz_params` 依赖官方活动页 SDK，且未签到时
+  反复直调收到 `710010702` 有概率吃掉当天额度；改为本机 Edge / Chrome 无头模式打开官方活动页点击，
+  每账号每天只尝试一次，失败回退提示手动确认。
 - **不代领 ZCode**（周末 WEEKEND BUILD / Start Plan 每日额度）：要过阿里云验证码，
   验证码只在官方客户端渲染进程里生得出来；也**不做**工具内一键切号（见 §8.15）。
 - **码道凭据**：本机导入只在客户端没运行时续期并回写登录文件；浏览器授权的账号用工具自己保存的独立凭据，并支持一键切号（关客户端 → 备份 → 写回 `secretStorage` → 启动，见 §6）。
@@ -78,13 +73,13 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 功能 | 状态 | 入口 |
 |---|---|---|
 | 平台适配器抽象（`Provider` trait；新增平台还要在 `AppState::new` 和 `commands.rs` 几处 `matches!` 登记） | ✅ | `src-tauri/src/core/provider.rs` |
-| MiniMax Code：本机导入 / 状态 / 领取 / 积分 | ✅ 真机验证 | `providers/minimax.rs` |
+| MiniMax Code：本机导入 / 状态 / 领取 / 积分 / 请求签名 / 双域名回退 | ✅ 真机验证（2026-12-17 签名修复后重新签到到账） | `providers/minimax.rs` |
 | Qoder CN：本机客户端导入 / 设备授权 / 活动领取 / 积分 / 真实昵称 / token 自动续期 | ✅ 真机验证 | `providers/qoder.rs` |
 | 妙手：本机导入 / 积分（**无每日签到**） | ✅ 真机验证 | `providers/miaoshou.rs` |
 | WorkBuddy（CodeBuddy）：Cockpit 账号库多账号导入 / 本机客户端导入 / 积分 / 签到（当前账号域未开活动时如实显示） | ✅ 真机验证（4 账号积分正常） | `providers/workbuddy.rs` |
 | ZCode（智谱 Z.ai）：本机导入 / 多账号池 / **余额展示 + 领取提醒**。**刻意不代领** —— 周末 WEEKEND BUILD 与每日 Start Plan 额度的领取要过阿里云验证码，只有官方客户端的 Electron 渲染进程能生成；切号也用它自带的「设置 → 模型供应商 → Coding Plan → 切换账号」 | ✅ 真机验证（解密 + 余额/预览/营销位接口已通，池内 2 账号各自查额度） | `providers/zcode.rs` |
 | ZCode 领取提醒（每轮先看营销位 `marketing/touch`，命中 `zcode_plan` 才标可领取并用 `billing/balance` 交叉验证；每天每账号一条） | ✅ 接口已通 | `commands.rs::notify_claim_reminder` |
-| 豆包（Doubao）：本机导入（多账号 sessionid）/ 额度与签到状态 / 只展示 + 提醒 | ✅ 真机验证；代签被官方风控固定拦截（`710010702`），已放弃代签 | `providers/doubao.rs` |
+| 豆包（Doubao）：本机导入（多账号 sessionid）/ 额度与签到状态 / 自动签到（本机 Edge/Chrome 打开官方活动页点击 + 详情/流水复核） | ✅ 真机验证（2026-12-18 自动签到 +200 成功；本地观察中，待观察周一翻倍与连续几天稳定性） | `providers/doubao.rs` |
 | CodeArts（华为码道，客户端 `CodeArts.exe`）：本机导入（Electron secretStorage）/ 浏览器授权多账号（OAuth2 + PKCE + DPoP，每号独立 refresh_token）/ 一键切号（写回 `{session, loginContext}`）/ 每日 50 积分自动领取 / 积分套餐余额 / 登录态自动续期 | ✅ 本机导入、浏览器授权、A↔B 切号均真机验证（切号后客户端日志用目标账号 AK 签名） | `providers/codearts.rs`、`core/client_switch.rs` |
 | 平台三区分组（自动签到 / 需手动领取 / 仅查看额度；侧栏拖拽换区或设置里三选一，`config.claimModes`） | ✅ 有前端测试 + 真机验证 | `lib/groups.ts`、`Sidebar.tsx`、`AgentGroupPanel.tsx`、`config.rs` |
 | 凭据 DPAPI 加密落盘 | ✅ | `core/dpapi.rs` + `core/store.rs` |
@@ -96,7 +91,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 签到流水（按月 JSONL，按 agent 过滤） | ✅ | `core/logging.rs`、`components/LogPanel.tsx` |
 | 积分趋势（快照 + 迷你图 + 悬浮数值） | ✅ | `core/quota_history.rs`、`components/TrendLine.tsx` |
 | 积分预警阈值（低于阈值标红） | ✅ | `config.rs::alert_threshold_of` |
-| 客户端换号（关客户端→捕获→写入→启动） | ✅ **五个平台**（Qoder / WorkBuddy / MiniMax / Trae / CodeArts；Qoder 走 safeStorage 解密重加密；WorkBuddy 5.6+ 走共享 auth 文件的官方加密信封读写、5.6 前走 state.vscdb secret 键；MiniMax 写前强制保活；CodeArts 写回 `{session, loginContext}`，旧 `codearts-agent` 凭据需重新授权）；ZCode 单账号，无换号入口 | `core/client_switch.rs`、`core/wb_session.rs`、`commands.rs::switch_cred_guard` |
+| 客户端换号（关客户端→捕获→写入→启动） | ✅ **六个平台**（Qoder / WorkBuddy / MiniMax / Trae / CodeArts / 妙手；Qoder 走 safeStorage 解密重加密；WorkBuddy 5.6+ / 5.13+ 走对应 auth 文件读写；MiniMax 写前强制保活；CodeArts 写回 `{session, loginContext}`，旧 `codearts-agent` 凭据需重新授权）；ZCode / 豆包无换号入口 | `core/client_switch.rs`、`core/wb_session.rs`、`commands.rs::switch_cred_guard` |
 | 换号会话保留（WorkBuddy 迁移开关；Qoder 本机会话与工作区目录默认共享、切号不搬库；**Trae 按账号隔离、库加密，2026-12-02 起支持「挂到目标账号」迁移**） | ✅ 有 WorkBuddy 合并与备份测试；Trae 页级加解密 / 归属改写单测 + 真机临时副本端到端 | `core/chat_sync.rs`、`core/trae_key.rs`、`core/trae_db.rs`、`core/trae_session.rs` |
 | 换电脑迁移账号（导出 / 导入，口令加密 + cockpit 兼容包） | ✅ 7 条单测（加解密往返、篡改拒绝、版本拒绝、cockpit 映射、白名单、薄凭据、裸数组）+ 真机账号池往返 | `core/transfer.rs`、`commands.rs`、`components/TransferDialog.tsx` |
 | 历史备份管理（设置页 tab：按平台列出每次换号备份，逐条/按天批量删除） | ✅ 有前端测试（只列 `_backups`，账号归档不可删） | `components/BackupPanel.tsx` |
@@ -106,7 +101,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | MiniMax 换号备份改成**多代成组**（`auth.json` + `auth-state.json` 同代，可列出/回滚/删除/裁剪） | ✅ 有单测 | `core/client_backup.rs`、`commands.rs` |
 | MiniMax 设备授权导入记录客户端登录态路径（`auth_file`，只记路径不取凭据） | ✅ | `providers/minimax.rs::local_auth_path` |
 | 客户端 exe 动态定位（App Paths 注册表 + 目录扫描 + 兜底） | ✅ 已实测 | `core/launcher.rs` |
-| 客户端当前登录账号检测（只读） | ✅ 六个平台（Qoder 优先解密 auth.v1.dat；WorkBuddy 读 state.vscdb；Trae 读 storage.json；CodeArts 解 secretStorage；ZCode 单账号，返回 None） | `core/client_switch.rs::detect` |
+| 客户端当前登录账号检测（只读） | ✅ 六个可切号平台（Qoder 解密 auth.v1.dat；WorkBuddy 读共享 auth 文件 / 旧 state.vscdb；Trae 读 storage.json；CodeArts 解 secretStorage；MiniMax 走 token 实测；妙手读 auth.json） | `core/client_switch.rs::detect` |
 | 设置页（卡片默认收起，点标题展开；同步 / 调度 / 关闭行为 / 数据 / 说明） | ✅ 有前端测试 + 真机验证 | `SettingsPanel.tsx` |
 | 动效规范（统一缓动、<300ms、prefers-reduced-motion、@starting-style 入场） | ✅ 真机验证（computed style + 媒体模拟） | `styles.css` |
 | 签到记录（默认收起，点标题展开；标题旁显示条数） | ✅ 有前端测试 | `LogPanel.tsx` |
@@ -126,8 +121,8 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 签到记录 id 副名字 + 每 agent 打码开关 + 按 id 解析当前名字 | ✅ 有前端测试 | `LogPanel.tsx`、`lib/mask.ts` |
 | 命令行入口（`--selftest` / `--import-local` / `--device-auth` / `--switch-client`） | ✅ | `main.rs` |
 | 独立 exe / NSIS / MSI 打包 | ✅ | 见 README「快速开始」 |
-| 单元测试 | ✅ Rust **152 passed / 0 failed / 21 ignored**（诊断测试默认跳过）；前端 **159 passed** | `cargo test --lib`、`npx vitest run` |
-| 前端自动化测试 | ✅ 159 个（分组聚合与三区分档 + 账号卡/签到记录渲染/折叠 + 聊天同步开关 + 设置页 tab/折叠/关闭行为/通知开关 + 关闭确认框 + 备份管理 + 到期计算/到期文案/总览到期列表 + Qoder 本地批次 + ZCode 不代领与新用户/周末福利 + 码道福利口径） | `npm test` |
+| 单元测试 | ✅ Rust **220 passed / 0 failed / 33 ignored**（诊断与真机探针默认跳过）；前端 **183 passed**（2026-12-17 复核） | `cargo test --lib`、`npx vitest run` |
+| 前端自动化测试 | ✅ 183 个（分组聚合与三区分档 + 账号卡/签到记录渲染/折叠 + 聊天同步开关 + 设置页 tab/折叠/关闭行为/通知开关 + 关闭确认框 + 备份管理 + 到期计算/到期文案/总览到期列表 + Qoder 本地批次 + ZCode 不代领与新用户/周末福利 + 码道福利口径 + 镜像站链接） | `npm test` |
 | CI | ✅ GitHub Actions：`windows` 全量测试 + `macos` 编译检查与 `cargo test --lib`（已转为硬门禁，mac 任务不再 `continue-on-error`） |
 
 ---
@@ -216,7 +211,7 @@ scheduler_loop（30s）
 | **到期口径统一 7 天**（2026-10-29） | 前后端各算一次容易不一致 | Rust `Quota::expiring_within(7, now)` 与前端 `lib/expiry.ts` 使用同一窗口与「只算 remaining>0 且未过期」规则；首页列表按 daysLeft 升序、同天按剩余降序；9999 年视为长期有效 |
 | **到期字段按平台各自解析**（2026-10-29 真机核对） | 各平台字段语义不同，猜错会误报 | MiniMax 用每批 `expire_at_ms`；WorkBuddy 优先 `PackageEndTime`、兼容秒/毫秒/字符串；Qoder `expiresAt` 9999 → 长期；妙手只用订阅 `expireTime`，**`nextRefreshTime` 不能当到期** |
 | **Trae 刷新与客户端共存** | 当前登录账号在客户端运行时自行刷新会轮换 RT，可能把桌面端顶掉 | `ensure_fresh_trae`：Same + Running/Unknown 只捕获；Same + Absent 才刷新并回写 storage；非当前账号才自刷；OAuth 账号独立 |
-| **Trae 多账号设备号** | 同一设备一天只能签一个账号（9095） | 导入时给每个账号分配 `checkin_device_id`；第一个账号用真机号，其余同源衍生；已有合法号沿用。同机两账号撞号会让**每天固定一个号失败**，启动/导入/切号时统一去重。2026-12-04 mac 实测：衍生号可正常签到（+100），与 Windows 一致；撞号或 9074 时用 `--reassign-checkin-device trae <account_id>` 换号 |
+| **Trae 多账号设备号** | 同一设备一天只能签一个账号（9095） | 导入时给每个账号分配 `checkin_device_id`；第一个账号用真机号，其余同源衍生；已有合法号沿用。同机两账号撞号会让**每天固定一个号失败**，启动/导入/切号时统一去重。2026-12-04 mac 实测：衍生号可正常签到（当时 +100；2026-12-14 起官方已调为免费 50 / 会员 150），与 Windows 一致；撞号或 9074 时用 `--reassign-checkin-device trae <account_id>` 换号 |
 | **Trae 换号先校验 CheckLogin**（2026-11-17） | 手动登录另一账号会作废旧账号会话；写死凭据会让客户端启动后清空登录态 | `switch_cred_guard`：临期刷新 → `CheckLogin` → 强制刷新再校验；失败拒绝写入并重新拉起当前客户端 |
 | **Trae 只有 OAuth 账号能切号**（2026-12-02） | 本机导入的凭据是「当前登录」的一次性快照；写进客户端后 HubNet 登录不完整（`loginSucceeded=false` → `chat.listSessions` 503 `boot_config_not_ready`），会话列表空、模型/页面加载失败，还会作废原账号会话。两个导入账号共用同一设备号 `4052129379832891`，服务端同一设备只保留一次有效登录 | `providers/trae.rs::preflight_switch` 要求 `cred_source == "oauth"`，否则拒绝并提示先用「添加账号」授权；CLI 同拦 |
 | **Trae 授权必须绑客户端真实设备号**（2026-12-02） | 客户端登出时 `read_local_auth()` 为空，以前会退化成 `machine_device_id()` 自建设备号；token 按设备绑定，切进客户端后 `ExchangeToken` 401 `20403 Token device not match` → `clearUserInfo` 变未登录（真机日志实证） | 新增 `client_runtime_device_id()`（读 `%APPDATA%\Trae CN\ahanet\tt_net_config.config` 的 `device_id`）与 `client_device_identity()`；授权只用它，切号前校验 `login_device_id` 必须相等 |
@@ -247,8 +242,9 @@ scheduler_loop（30s）
   1. 账号 id 必须用客户端配置 `%APPDATA%\MiniMax\minimax-agent-cn-config.json` 里的
      `sharedUser.userID`（账号级）。用记录键 hash 当 id 会造成「导入新号覆盖旧号」
      （启动时有 `migrate_device_key_ids` 一次性迁移旧池条目）。
-  2. 「凭据属于谁」的判定（`client_login_is`）= `sharedUser.userID == 账号 id`，
-     不能比对记录键 —— 否则会拿当前登录号的 token 给池里所有号用（数据串号）。
+  2. 「凭据属于谁」的判定（`client_login_is`）按 **token 实测身份**（`IDENTITY_CACHE` 里的
+     token 前缀 + `userID`，前缀变化自动失效重探）；`sharedUser` 只在客户端自己登录时更新，
+     外部切号后会陈旧，不能单独拿来判定，否则会拿当前登录号的 token 给池里所有号用（数据串号）。
   3. 客户端换号（`switch_minimax`）优先**沿用客户端真实用过的记录键**（登录态文件
      里的，或 `auth.json.bak` / `auth.json.cockpit.bak` 里的）；一个都没有时按客户端
      自己的命名空间公式**推导**（2026-11-03 实测：记录键不是随机的，客户端
@@ -259,10 +255,10 @@ scheduler_loop（30s）
 - ⚠️ **客户端配置里的 `sharedUser.userID` 不可信**（2026-10-25 实测踩坑）：它只在
   客户端自己走登录流程时更新，外部切换（我们写文件）后一直是陈旧的 —— 信它会
   把 A 账号的凭据捕获进 B 账号的池条目（污染账号池）。**身份判定一律走 token 实测**：
-  `GET agent.minimax.cn/v1/api/user/info?device_platform=mcode&biz_id=3&app_id=3001…`
-  → `data.userInfo.{userID, subUserName}`（`minimax.rs::client_session`，按 token
-  前缀缓存，轮换自动重探）。另：**refresh token 轮换即作废**（invalid_grant），
-  切换前的捕获必须在写文件**之前**做，否则旧会话的 RT 就永久丢了。
+  `GET {code.minimax.cn|agent.minimax.cn}/v1/api/user/info?device_platform=mcode&biz_id=3&app_id=3001…`
+  → `data.userInfo.{userID, subUserName, realUserID}`（`minimax.rs::probe_identity` / `client_session`，
+  按 token 前缀缓存，轮换自动重探；`realUserID` 用于请求签名参数 `user_id`）。
+  另：**refresh token 轮换即作废**（invalid_grant），切换前的捕获必须在写文件**之前**做，否则旧会话的 RT 就永久丢了。
 - ⚠️ **客户端有带防篡改围栏的鉴权状态机**（`auth-state.json`，与 auth.json 同目录）：
   登录成功态是 `status: "authenticated"` 且 **generation 必须与凭据文件严格一致**。
   只写 auth.json 不写状态日记，客户端启动会判会话不可信、直接弹重新登录
@@ -270,10 +266,19 @@ scheduler_loop（30s）
   authenticated 状态，generation 取两者最大值 +1），两个文件都会先备份。
 - 签到接口**必须带 `?timezone_id=<IANA>`**，否则 `1406010011 invalid timezone_id`。
   IANA 名由 `core/tz.rs` 从注册表 `TimeZoneKeyName` 映射得到（表里没有则退回 `Asia/Shanghai`）。
+- **2026-12-17 请求签名校验（v0.3.3 修复）**：上游开始校验桌面客户端参数与签名
+  （`x-timestamp` / `x-signature` / `yy`，MD5 盐值 `I*7Cf%WZ#S&%1RlZJ&C2` 与 `ooui` 后缀）。
+  缺签名时 `signin/claim` 仍返回 `claim_result=1`，但**积分不入账、status 仍为可领取**。
+  `minimax.rs::build_signed_params` 按 3.1.27 客户端协议补齐公共参数（`device_platform / is_desktop /
+  desktop_version / device_id / user_id(realUserID) / timezone_id / client=desktop` 等）与签名头；
+  `resolve_real_uid` 按账号缓存 `realUserID`。
+- **双域名回退**：新版客户端默认域名是 `code.minimax.cn`，旧版是 `agent.minimax.cn`；
+  请求优先新域名，网络错误 / 5xx / 404 自动回退旧域名（两套域名共用同一套登录态）。
 - 响应包一层 `base_resp.status_code`（0 成功）。
 - 面板语义：`days[].status` 1=Upcoming 2=Claimable 3=Claimed 4=Disabled；
   `claim_result` 1=Claimed 2=AlreadyClaimed。
 - 连签加成由上游下发（`bonus_points` / `day_no`），不要在前端硬编码天数规则。
+- 积分明细 `credit/details` 按 `total_count` 翻页（2026-12-03），v0.3.0 起按签到赠送 / 购买分组展示。
 - 401 处理：客户端没在运行 → **快速失败**（不退避白等，加载中卡半分钟的主因）；
   登录的是别的账号 → 快速失败并提示「重新导入 / 切换客户端账号」；
   登录的是本账号且客户端在运行 → 退避重试（等客户端续期 token）。
@@ -387,7 +392,8 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
   同路径 project（move 语义，不复制副本）+ 增量回写 + 原子替换。「换号同步聊天记录」开关 v0.2.7 起默认开（老配置启动时一次性打开，用户仍可关）；
   扫不到密钥时只换号不动会话。真机 A→B 切号验证待做。详见 `docs/trae-hardening.md` §11–§12。
 - 多账号签到：两个账号同机实测通过（A 用真机号、B 用同源衍生号），均 +100，未触发
-  9074/9095；B 的累计发放 2,100（注册 1,500 + 每月 500 + 签到 100）。
+  9074/9095；B 的累计发放 2,100（2026-12-02 实测：注册 1,500 + 每月 500 + 签到 100；
+  官方当前规则为新用户注册一次性 1,000 积分）。
 - v3 刷新（DeviceProof）真机通过：OAuth 独立凭据刷新成功，新 token 回写账号池；旧 RT
   是否立即失效未单独验证，实现始终持久化新值。
 
@@ -420,9 +426,14 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 ### 豆包（`providers/doubao.rs`）
 
 - 登录态是多账号 `sessionid`（`%LOCALAPPDATA%\Doubao\User Data\Local State`），同机多号可入池。
-- 领取接口要官方活动页 SDK 生成的 `a_bogus` / `msToken` 等风控字段，纯接口提交固定
-  `710010702`，账号状态不变；隐藏 WebView2 代点也没跑通（登录态没落到独立 profile，
-  页面卡在未登录重定向）。结论：**只展示 + 提醒，不代签**。
+- **自动签到（2026-12-17 接入，本地观察中）**：本机 Edge / Chrome 无头模式加载
+  `https://www.doubao.com/pc/agent-explore`，通过 CDP 注入账号 Cookie 并用真实鼠标事件点击
+  「立即签到」；页面自己的 JS 会生成 `biz_params` / Agw 参数，工具不再直接调用 `landing/checkin`。
+- 点击后用 `v3/detail/` 与 `quota/records/` 双重复核到账，确认成功才记 success；每账号每天最多点击一次。
+- **风险说明**：2026-12-17 排查时多次直调 `landing/checkin` 触发 `710010702`，随后客户端手动签到也失败，
+  当天资格被消耗（次日恢复）；L0NE-6/DoubaoWork-Daily 2026-12-14 更新也提示了这一风险。因而文档必须写明：
+  遇平台风控/灰度/非领取时段可能签到失败，少数情况下当天 200 / 400 额度无法领取、次日重置，失败后不要反复重试。
+- 2026-12-18 06:01 自动签到成功 +200，无残留无头浏览器进程；继续观察周一翻倍 400 及连续多日稳定性。
 
 ### CodeArts（华为码道，`providers/codearts.rs`）
 
@@ -561,9 +572,8 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 12. **MiniMax 会员配额接口暂缓**（2026-11-12 决定）：手上没有订阅了会员套餐的账号，
     接口返回结构未经实测，不做猜测实现；现有 `credit/details` 逻辑一行不动。
     上游自己只改了一半（前端仍按旧字段解析），照抄反而会显示错数据。
-13. **客户端登录态备份目前只有命令行 / Tauri 命令入口**，设置页 UI 还没接
-    （`list/restore/delete/prune_client_login_backups` 后端已就绪）；
-    老账号（设备授权导入、凭据里没有 `auth_file` 的）也还没做数据迁移。
+13. **客户端登录态备份已接入设置页「历史备份」**（v0.3.0 起，前端 `BackupPanel.tsx`）；
+    命令行 / Tauri 命令入口仍保留。老账号（设备授权导入、凭据里没有 `auth_file` 的）仍未做数据迁移。
 14. **码道的 refresh_token 是一次性的**（2026-11-28 实测踩坑）：每次续期都会轮换，
     旧值立刻作废，而且**失败请求也可能把它消耗掉**。所以：
 
@@ -580,68 +590,53 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
     `CodeArts（华为码道）`，蛋卡宽度不够。要处理得改蛋卡换行样式（按括号前断行，
     或把括号部分降一号字），属于 UI 改动，待定。
 17. **官网镜像站（`site-mirror/`）是部署工具生成的产物**，不能手改：改完 `site/`
-    要走部署流程重新生成并发布，线上才会更新。目录名与托管商无关：当前发布在 Qoder 站点，
-    以后换其他静态托管（或 Qoder 收费）时直接换部署目标即可，不需要再改目录名。
+    要走部署流程重新生成并发布，线上才会更新。目录名与托管商无关：原 Qoder 站点因积分耗尽停止维护，
+    已切换到 MiniMax Code 站点 `https://2i6tw9xlniltg.space.mcode.cn/`（代码与文档已改，随下一版发版生效）。
+18. **MiniMax 上游校验会继续变**：2026-12-17 起签到请求需要客户端参数与签名，且新版客户端默认域名换成
+    `code.minimax.cn`。协议常量与签名算法集中在 `providers/minimax.rs`；再遇到「接口返回成功但没生效」时，
+    先对照最新客户端 `app.asar` 的请求拦截器与端点，不要只看 HTTP 200 / `claim_result=1`。
 
 ---
 
 ## 9. 待办 / 待决策
 
-**0.2.6 待发布（2026-11-30）**
+**当前版本：0.3.3（2026-12-17 已发布）**
 
-- 版本号已切到 `0.2.6`；`release_notes::NOTES`、CHANGELOG、官网横幅与 `site/announcement.json` 已同步。
-- 已验证：码道 A↔B 切号、当前号刷新不掉线；非当前号由工具在 16:31 自动续期，当前号由客户端在 16:01 / 17:01 自动续期。
-- 待办：按功能拆本地提交（不 push）→ 构建复验 → 打 `v0.2.6` tag 触发发版；发布后重新部署镜像站并公告。
+- 已完成：MiniMax 请求签名校验修复 + `code.minimax.cn` 优先 / `agent.minimax.cn` 回退
+  （详见 §6），修复「签到显示成功但积分未到账 / 状态仍未签到」；妙手会话存储说明订正。
+- 发布链路已验证：`v0.3.3` tag → Release workflow（macOS dmg + Windows 安装包/MSI/便携版）
+  → Gitee 镜像与 `update/latest-cn.json` → GitHub Pages / 官网公告。实测 GitHub `latest.json`
+  与 Gitee `latest-cn.json` 均为 `0.3.3`，Gitee 安装包直链 HTTP 200。
+- 发版踩坑：Gitee 同步偶发 DNS 解析失败 / `fetch failed`，此时 workflow 会跳过「Publish release」；
+  只要 Release 仍是草稿态，可 `gh run rerun <id> --failed` 重跑失败的 release job，
+  **公开后的 Release 不要随便重跑**（tauri-action 会把它置回草稿）。
 
-**0.2.5 已发布（2026-11-29）**
+**下一版（0.3.4）计划**
 
-- GitHub Release 已公开；CI 已自动把 master/tag 强制同步到 Gitee，并生成 Release 附件与 `update` 分支的 `latest-cn.json`；实测清单与安装包直链均 200。
-- 发版坑：`actions/checkout` 默认浅克隆会被 Gitee 拒绝（`shallow update not allowed`），release workflow 已改 `fetch-depth: 0`。
-- 待办：重新部署镜像站（`site-mirror/`）并公告；引导 v0.2.4 及更早用户手动下载一次；无代理真机验证 v0.2.5 启动 1 分钟后能走 Gitee 检查更新。
+- 镜像站切换：原 Qoder 站点停止维护，改为 MiniMax Code 托管站点 `https://2i6tw9xlniltg.space.mcode.cn/`；
+  `Sidebar.tsx`、单测、README、`site/announcement.json` 的 `detailsUrl` 已改在工作区，
+  发版时需把 `site/` 重新部署到新镜像站后随包发布。
+- 发布前照常：补 `CHANGELOG.md` / `release_notes::NOTES`，`node scripts/sync-version.mjs` 同步版本号，
+  打 tag 并推送；注意公告提交与版本号提交分开。
 
-**0.2.4 已收尾（2026-11-29）**
+**待决策 / 待办**
 
-- 三处版本号、`release_notes::NOTES`、CHANGELOG、官网横幅与 `site/announcement.json` 已切到 0.2.4。
-- 待人工决策：是否 push + 打 `v0.2.4` tag（CI 出 NSIS/MSI/便携版并建 draft Release）；
-  镜像站（`site-mirror/`）需要在发布后重新部署才会同步新内容。
-
-**本版包含的改动**
-
-- `feat(codearts)` 接入华为码道：自动领每日 50 积分 + 积分套餐余额 + 登录态自动续期。
-- `feat(zcode)` 多账号池 + 周末福利探测 + 多模型额度。
-- `docs` / `docs(site)` README 与官网按三区分组刷新，截图用真机数据重截。
-- 默认显示改为**所有平台三处都展示**（首页 / 侧栏 / 启动页蛋）：`AgentVisibility::default_for`
-  与前端 `defaultAgentVisibility` 都不再对 Qoder / 妙手 / ZCode 做「只上首页」特例；
-  「自动签到」档位的平台默认开启（`AgentScheduleConfig::default_for` 一直是 true，
-  这次补了单测钉住）。已有用户的自定义显示配置不受影响。
-- Qoder CN 归到**自动签到区最后一位**（`default_agent_order` 固定顺序：workbuddy /
-  minimax / trae / codearts / qoder / doubao / zcode / miaoshou）：免费老用户 2026-11-19
-  起停发每日积分，但新注册 / 付费用户仍每天可领，所以能力上仍是 `ClaimMode::Auto`。
-- `site-mirror/` 已加入 `.gitignore`，不再跟踪；旧的 `site-qoder/` 跟踪记录随本次提交移除。
-  临时目录 `temp/`、`.screenshots/`、`.trae-html-share-packages/`、`.agent-kernel/` 已清理并加入 `.gitignore`。
-
-**待用户决策**
-
-- [ ] 镜像站是否重新部署（`site/` 已改好，镜像站还是旧内容）。
 - [ ] 蛋卡里 `CodeArts（华为码道）` 的换行要不要改成「CodeArts + 小一号括号」。
-- [x] `.agent-kernel/`、`.screenshots/`、`.trae-html-share-packages/` 已加入 `.gitignore`，对应临时文件已清理。
-
-**明确待做**
-
-- [ ] 码道续期长跑验证：只实测过「关客户端 → 手动续期一次」，还没观察「工具独自跨过
-      2 小时有效期连续续期」（建议连续挂一天看日志 + 客户端重启后是否仍登录）。
-- [ ] 下一个版本发版前：在 `release_notes::NOTES` 补新版本条目（有单测强制要求，
-      漏了会编译期报错）；同步三处版本号 + CHANGELOG + 官网横幅。
-- [ ] ZCode 工具内一键切号（整份 `credentials.json` 快照 + 回写 + 重启 + 备份回滚），
-      当前只能靠客户端自己切（见 §8.15）。
-- [ ] Qoder 换号的真机端到端验证：找一台机器真的切一次，确认客户端启动后
-      登录的是目标账号（roundtrip 已过，只差这一步，见 §8.2）。
-- [ ] WorkBuddy 换号 + 换号同步聊天记录的真机端到端验证（同上，见 §8.3）。
-- [ ] CI（GitHub Actions：`cargo test` + `npm test` + `npm run build`）。
-- [ ] 设置页 UI 接入客户端登录态备份的列表 / 回滚（后端命令已就绪）。
 - [ ] 老账号迁移 `auth_file`（设备授权导入但凭据无该字段的池条目）。
 - [ ] WorkBuddy 备份并入多代机制（现在仍走「已有就不覆盖」语义）。
-- [ ] 向上游提 PR-A（客户端运行态守卫）：基于上游最新 main 开分支，最小切口。
+- [ ] 码道续期长跑验证：只实测过「关客户端 → 手动续期一次」，建议挂一天看连续续期。
+- [ ] ZCode 工具内一键切号（整份 `credentials.json` 快照 + 回写 + 重启 + 备份回滚），
+      当前只能靠客户端自己切（见 §8.15）。
+- [ ] 镜像站重新部署到新 MiniMax 站点后公告生效。
+
+**历史发版记录（0.2.4 ~ 0.2.6，2026-11-29 ~ 11-30，均已发布）**
+
+- 0.2.4：CodeArts（码道）接入、ZCode 多账号、默认全平台三处显示、Qoder 归入自动签到末尾。
+- 0.2.5：多源自动更新（Gitee 优先 / GitHub 兜底）、公告多源、侧栏检查更新、Gitee Release + `update` 分支清单；
+  v0.2.4 及更早版本需手动下载一次 v0.2.5 或更新版本。
+- 0.2.6：码道浏览器授权多账号 + 一键切号、独立续期；修复豆包剩余积分显示为 0；只读区分官网 / 国内镜像站 / Gitee 下载。
+- 0.2.7 ~ 0.3.2 的变更详见 `CHANGELOG.md` 与 git 历史（Trae 会话迁移 / 换机迁移 / UI 翻新 /
+  WorkBuddy 5.13 适配 / Trae 免费模型实时核对等）。
 
 **2026-11-12 已完成**
 
@@ -875,6 +870,13 @@ fc64698 docs: 补充 ZCode 与 CodeArts 的福利/接入口径
 4e06274 docs(site): 更新截图与平台口径（含码道、三区分组）
 61c9fd2 feat(defaults): 默认所有平台三处都显示，自动签到档默认开启
 77b22b5 feat(grouping): Qoder CN 归入自动签到区并排在最后
+...（v0.2.4 ~ v0.2.10：码道接入与浏览器授权 / ZCode 多账号 / 自动更新多源 / 妙手 / 豆包 / macOS 支持等）
+a1bc15c chore(release): 0.3.1（Trae 免费模型实时核对）
+cb6c598 chore(release): 0.3.2 更新说明与版本号
+ecf877d fix(workbuddy): 适配 5.13 登录态迁到 ~/.workbuddy/auth
+2e0a9cb chore(release): 0.3.3 更新说明与版本号
+3f326c1 fix(minimax): 适配客户端请求签名校验并优先使用新版域名
+4fabda1 chore(release): 官网直链与首页公告更新到 v0.3.3
 ```
 
 **参考对象**：Cockpit Tools（调度模型、自动刷新间隔、换凭据换号）、

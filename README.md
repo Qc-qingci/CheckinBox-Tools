@@ -9,7 +9,7 @@
 
 > **官网**：[skyblueeelabs.github.io/CheckinBox-Tools](https://skyblueeelabs.github.io/CheckinBox-Tools/)
 >
-> **国内镜像站**：[checkinbox-tools-uwpjuqh846z.qoder.zone](https://checkinbox-tools-uwpjuqh846z.qoder.zone/) ——
+> **国内镜像站**：[2i6tw9xlniltg.space.mcode.cn](https://2i6tw9xlniltg.space.mcode.cn/) ——
 > 官网的静态镜像，GitHub Pages 打不开时用它看介绍和公告；安装包下载仍走下面的 Gitee / GitHub。
 >
 > **直接下载**：[GitHub Releases](https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest) ·
@@ -63,7 +63,7 @@
 - **换区**：把侧栏平台拖到别的区，或在平台「设置 → 自动化」里三选一；配置落盘（`config.claimModes`），切回「自动签到」会清掉当天已处理标记。
 - **拖拽调序**：同区内按住上下拖，浮动卡 + 骨架槽 + 平滑让位，顺序持久化；隐藏平台不会打乱剩余平台的顺序。
 - **默认全显示**：所有平台默认同时出现在首页卡片、侧栏和启动页封面蛋里；在侧栏 Agents 旁的眼睛按钮（「管理平台显示」）里可以分别关掉某平台的侧栏 / 首页卡片 / 封面蛋。隐藏只影响显示，自动签到与后台同步照常运行。
-- 「自动签到」档位的平台默认就开着自动签到（WorkBuddy / MiniMax Code / Trae CN / CodeArts / Qoder CN，Qoder 排在最后）；豆包 / ZCode 默认是「需手动领取」，妙手是「仅查看额度」。
+- 「自动签到」档位的平台默认就开着自动签到（WorkBuddy / MiniMax Code / Trae CN / CodeArts / 豆包 / Qoder CN，Qoder 排在最后）；ZCode 默认是「需手动领取」，妙手是「仅查看额度」。
 
 ### 自动领取积分
 
@@ -160,8 +160,9 @@
 |---|---|---|---|---|---|
 | **WorkBuddy**（腾讯 CodeBuddy） | `state.vscdb`（safeStorage） | 每日 100（注册 2,000、每月 500 自动到账） | ✅ | ✅ | 本机导入 / 浏览器授权 |
 | **MiniMax Code** | `~/.minimax/auth/**/auth.json`（明文） | 每日领取（基础 400，第 4/7 天 1,000） | ✅ | ✅ | 本机导入 / 浏览器设备码授权 |
-| **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | 每日 100（会员 200；注册 1,500、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
+| **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | 每日 50（会员 150，2026-12-14 起；注册 1,000、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
 | **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（safeStorage + DPAPI） | 每日 50 积分（AK/SK 签名直连策略中心） | ✅ 含即将到期 | ✅ 需浏览器授权 | 本机导入 / 浏览器授权 |
+| **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | 每日 200 额度（周一翻倍 400）；自动签到通过本机 Edge / Chrome 打开官方活动页；遇风控可能失败，少数情况下当天额度无法领取 | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
 | **Qoder CN** | Electron safeStorage（`auth.v1.dat`） | 活动领取制，每天 10:00 刷新（体验版免费老用户已停发，新注册 / 付费用户每日可领） | ✅ | ✅ | 本机导入 / 浏览器授权 |
 
 > Qoder CN 放在自动签到区**最后一个**：免费老用户 2026-11-19 起没有每日签到了，但新注册用户和付费用户仍每天可领，所以它仍按自动签到处理。
@@ -170,7 +171,6 @@
 
 | 平台 | 客户端登录态 | 福利口径 | 积分查询 | 换号 | 账号导入方式 |
 |---|---|---|---|---|---|
-| **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | 每日签到要在官方活动页点（前端 SDK 风控字段无法伪造） | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
 | **ZCode**（智谱 Z.ai） | `~/.zcode/v2/credentials.json`（AES-256-GCM） | 新用户 Start Plan 每日额度自动到账；周末 WEEKEND BUILD 周五晚开放、需在客户端领 | ✅ 余额 / 已用 / 到期 | ❌ 客户端内切换，工具只读展示 | 本机导入 |
 
 ### 仅查看额度（没有每日签到）
@@ -225,12 +225,12 @@
 ## 下载使用
 
 - **官网（GitHub Pages）**：<https://skyblueeelabs.github.io/CheckinBox-Tools/>
-- **国内镜像站（免代理）**：<https://checkinbox-tools-uwpjuqh846z.qoder.zone/> —— 官网的静态镜像，页面内容与官网一致，下载按钮指向 Gitee
+- **国内镜像站（免代理）**：<https://2i6tw9xlniltg.space.mcode.cn/> —— 官网的静态镜像，页面内容与官网一致，下载按钮指向 Gitee
 - **最新版（GitHub Releases）**：<https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest>
 - **Gitee 国内下载（免代理）**：<https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases>
 
 > 镜像站和 Gitee 是两条不同的通道：**镜像站只镜像官网页面**，方便国内打开介绍 / 公告；
-> **安装包统一从 Gitee Releases 下载**。镜像站当前托管在 Qoder 站点，以后换托管会同步更新上面的地址。
+> **安装包统一从 Gitee Releases 下载**。镜像站当前托管在 MiniMax Code 站点，以后换托管会同步更新上面的地址。
 
 | 文件 | 适用场景 |
 |---|---|
@@ -269,8 +269,8 @@ macOS 版只做了 ad-hoc 签名，没有 Apple Developer ID 签名与公证，�
 
 - **安装版（NSIS）**：启动 1 分钟后自动检查更新，挂机期间按间隔（默认 6 小时）复查；设置 → 软件更新可关闭自动检查、切换更新源（自动 / 国内 Gitee 镜像 / GitHub）或手动检查，侧栏左下角版本号旁也有「检查更新」快捷按钮。更新弹窗显示版本、更新内容和下载进度，安装后重启生效。
 - **便携版 / MSI 版**：不自动安装，会提示下载新版；账号和配置不会丢。
-- **从 v0.2.4 及更早版本升级**：这些版本没有多源能力，国内无代理时收不到新版本，需要从 [Gitee 镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) 手动下载一次 **v0.2.6**；装上 v0.2.5 及之后版本即可自动更新。
-- **维护者发版**：先更新 `CHANGELOG.md` 对应版本段落，再打 `v<version>` tag。Release workflow 会生成 `latest.json`，并自动把 master 与 tag 强制同步到 Gitee（镜像仓库是单向的）、创建 Release、更新 `update` 分支的 `latest-cn.json`；镜像同步成功后才公开 GitHub Release。
+- **从 v0.2.4 及更早版本升级**：这些版本没有多源能力，国内无代理时收不到新版本，需要从 [Gitee 镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) 手动下载一次 **v0.2.5 或更新版本**；装上 v0.2.5 及之后版本即可自动更新。
+- **维护者发版**：先更新 `CHANGELOG.md` 对应版本段落，`node scripts/sync-version.mjs` 同步版本号，再打 `v<version>` tag。Release workflow 会生成 `latest.json`，并自动把 master 与 tag 强制同步到 Gitee（镜像仓库是单向的）、创建 Release、更新 `update` 分支的 `latest-cn.json`；镜像同步成功后才公开 GitHub Release。
 - **Gitee 镜像**：每次 push 到 master 会由 `Gitee Mirror` workflow 单向强制同步到 Gitee（README、官网、公告都会跟着更新）；Gitee 只读，Issue / PR 请走 GitHub。
 - 更新签名使用 Tauri updater 密钥（GitHub Secrets：`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），和 Windows Authenticode 是两套东西。
 - 维护细节见 [docs/auto-update.md](docs/auto-update.md)。
@@ -298,7 +298,7 @@ npm install                 # 前端依赖
 npm run tauri:dev           # 开发模式
 ```
 
-### 打包独立 exe（免装环境，约 6 MB）
+### 打包独立 exe（免装环境，约 9 MB）
 
 ```bash
 taskkill //IM CheckinBox.exe //F        # 构建前先结束正在运行的实例
@@ -392,6 +392,9 @@ npx tsc --noEmit                            # 前端类型检查
 ### MiniMax Code
 
 - 签到必须带 `?timezone_id=<IANA>`（Windows 时区名经注册表映射），否则报 `invalid timezone_id`。
+- 请求按桌面客户端协议签名：公共查询参数 + `x-timestamp` / `x-signature` / `yy`，`user_id` 取实时 `realUserID`。
+  缺签名时上游可能返回「成功」但不真正入账（2026-12-17 实测踩坑）。
+- 域名优先新版 `code.minimax.cn`，网络错误 / 5xx / 404 自动回退旧版 `agent.minimax.cn`（两套域名共用登录态）。
 - token 约 1 小时寿命，refresh token 每次刷新都会轮换，刷新后必须回写；**绝不能刷客户端当前登录的账号**。
 - 客户端运行态是三态（`Running / Absent / Unknown`），`Unknown` 按「可能在跑」处理，不自动刷新。
 - 写凭据必须连同 `auth-state.json` 一起写（generation 严格一致），否则客户端启动弹重新登录。
@@ -418,7 +421,7 @@ npx tsc --noEmit                            # 前端类型检查
 - 签到接口是 `/trae/api/v2/ug/checkin_credits/{status,claim}`，请求头要带 `Cloud-IDE-JWT`、`X-User-Region: CN` 和真机 `x-device-id`。
 - 本机登录态在 `%APPDATA%\Trae CN\User\globalStorage\storage.json`，是 Trae 自己的 `tc` 格式；设备条目里同时存着 EC P-256 设备密钥。
 - 刷新走客户端同款 v3 `ExchangeToken`，用设备私钥签名。当前登录账号在客户端运行时只捕获、不自行刷新；客户端确认退出后才刷新并回写 `storage.json`，回写前按代备份。
-- 每日签到 100 积分，会员 200；注册 1,500、每月 500 是平台自动到账，工具只展示不代领；邀请好友同样只展示。
+- 每日签到 50 积分，会员 150（2026-12-14 起由 100 / 200 下调，积分 31 天有效）；注册 1,000、每月 500 是平台自动到账，工具只展示不代领；邀请好友同样只展示。
 - 浏览器授权走 PKCE + 本地回调 + v3 AuthCode 交换；每个账号有独立 refresh token，不影响客户端当前登录的账号。
 - 换号前会校验目标账号 `CheckLogin`；失效会话直接拒绝并重新拉起当前客户端。已完成 A↔B 实测，写前按代备份 `storage.json`，聊天记录目录共享不搬。
 - 一台设备一天只能签一个账号（`9095`），多账号需要各自的签到设备号；设备号不被认可是 `9074`，不能当拥塞重试。两个账号同机签到已实测通过（真机号 + 同源衍生号）。
@@ -427,7 +430,9 @@ npx tsc --noEmit                            # 前端类型检查
 ### 豆包（Doubao）
 
 - 登录态按账号存 `sessionid`（`%LOCALAPPDATA%\Doubao\User Data\Local State`），同机多个号可以分别入池。
-- 领取接口要求官方活动页 SDK 生成 `a_bogus` / `msToken` 等风控字段，纯接口提交固定返回 `710010702`，账号状态不变；隐藏 WebView2 代点也没跑通，所以只展示 + 提醒。
+- **自动签到**：用本机 Edge / Chrome 无头模式打开 `https://www.doubao.com/pc/agent-explore`，注入账号 Cookie 后用真实鼠标事件点击官方活动页上的「立即签到」，由页面自己的 SDK 生成签名参数；不再直接调用 `landing/checkin`。
+- 点击后用活动详情与额度流水复核是否真的到账；每个账号每天只自动点击一次，失败会记录日志并提示手动确认。
+- **风控说明**：若遇平台风控、灰度或非领取时段，可能返回 `710010702` 导致当天自动签到失败；少数情况下平台会把当天资格判为「暂不符合领取条件」，导致当天 200 / 400 额度无法领取，次日会重置。请不要在失败后反复重试。
 
 ### ZCode（智谱 Z.ai）
 

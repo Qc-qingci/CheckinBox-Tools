@@ -35,13 +35,14 @@ tasklist //FI "IMAGENAME eq CheckinBox.exe"   # 确认杀干净
 
 ## 双平台开发规则（Windows + macOS）
 
-> 背景：v0.2.7 起项目开始适配 macOS（分支 `feat/macos`）。以下是保证两端一致性的硬规则，新增功能前先读。
+> 背景：v0.2.7 起项目开始适配 macOS（历史分支 `feat/macos` 已合入 master），v0.2.9 起双端同版本发布。
+> 以下是保证两端一致性的硬规则，新增功能前先读。
 
 ### 分支模型
 
-- `master` = 主线，**永远保持 Windows 可发版**；发版 tag 只打在 master 上。
-- `feat/macos` = macOS 适配分支，半成品只待在这里，成熟一个里程碑（如「P0 三平台跑通」）合并一次。
-- 合并回 master 前必须在 Windows 侧跑全量回归（`cargo test --lib` + `npm test`）确认零漂移。
+- `master` = 唯一主线，同时包含 Windows + macOS；发版 tag 只打在 master 上，Release workflow 一次出双端包。
+- 平台差异以 `docs/PLATFORM-MATRIX.md` 为唯一事实源；改任何一端前先确认表里对应状态。
+- 合入 master 前必须在本地跑全量回归（`cargo test --lib` + `npm test` + `npx tsc --noEmit`）确认零漂移。
 
 ### 新增功能前先回答一个问题：这个功能碰平台层了吗？
 
@@ -59,6 +60,8 @@ tasklist //FI "IMAGENAME eq CheckinBox.exe"   # 确认杀干净
 |---|---|---|---|
 | `platform::crypto` | `protect` / `unprotect` / `backend` | DPAPI（`core/dpapi.rs`） | Keychain 主密钥 + AES-256-GCM（密文前缀 `MC1`） |
 | `platform::timezone` | `hint()` 系统时区 → IANA | 注册表 + 映射表 | `/etc/localtime` 符号链接 |
+| `platform::appdata` | `roaming()` 等应用数据根 | `%APPDATA%` / `%LOCALAPPDATA%` | `~/Library/Application Support` 等 |
+| `platform::safe_storage` | Electron safeStorage 密钥获取 | DPAPI 解 `Local State` | 钥匙串 `<App> Safe Storage` + PBKDF2-SHA1 |
 
 **新代码一律调 `platform::*`，不要再直接调 `core::dpapi`**（`dpapi` 现在只是 Windows 实现细节，
 `core/os_crypt.rs` 里那一处是唯一例外：它解的是 Chromium 自己的 DPAPI blob）。
@@ -91,18 +94,22 @@ sh rustup-init.sh -y --default-toolchain stable --profile minimal --no-modify-pa
 
 ### 发版清单（打 tag 前后）
 
-1. 版本号三处 + Cargo.lock → CHANGELOG → release_notes → 官网 site/index.html + site/announcement.json；
+1. 版本号：改 `package.json` 后跑 `node scripts/sync-version.mjs`（同步 `tauri.conf.json` / `Cargo.toml` /
+   `Cargo.lock` / `package-lock.json`）→ CHANGELOG → `release_notes::NOTES` → 官网 `site/index.html` + `site/announcement.json`；
 2. **官网下载直链随版本更新**：`site/index.html` 里搜 `releases/download/v<版本>`（hero 与下载区共 8 处：
    Windows exe + macOS dmg × Gitee/GitHub），另有版本横幅与 `releases/tag/v<版本>` 链接要一起改，不发新版会 404；
-3. 打 tag `v<版本>` → Release workflow（Windows + macOS dmg 双平台）→ 核对双更新源 latest 与官网 announcement。
+3. 打 tag `v<版本>` → Release workflow（Windows + macOS dmg 双平台）→ 核对双更新源 latest 与官网 announcement；
+4. 官网镜像站当前托管在 MiniMax Code 站点（`https://2i6tw9xlniltg.space.mcode.cn/`）：改完 `site/` 要重新部署镜像站；
+   旧 Qoder 站点积分耗尽已停止维护，下一版起客户端侧栏链接随包切换到新地址。
 
 发版踩过的坑：
 
 - **Gitee 对 GitHub runner 的出口 IP 会返回 403/451**，旧脚本把「回读校验失败」当致命错误，整条 Release 判红、
   后面的「公开 Release」步骤被跳过（v0.3.2 就卡在这）。脚本已改为只有 404/410 才失败，403/451/超时降级为警告；
   真遇到被跳过时手动补：`gh release edit v<版本> --draft=false --latest`（资产在此之前已全部上传完）。
-- 附件上传中途可能 `fetch failed`（Gitee 网络抖动）：`gh run rerun <run-id> --failed` 可重试，脚本会删同名旧附件重传。
-  但注意 tauri-action 是 `releaseDraft: true`，**已公开的 Release 不要随便重跑**，以免被置回草稿。
+- Gitee 同步还可能因 `Could not resolve host: gitee.com` 或附件上传 `fetch failed` 中断（Gitee 网络抖动）：
+  Release 保持草稿、`Publish release` 被跳过时，直接 `gh run rerun <run-id> --failed` 重试，脚本会删同名旧附件重传；
+  但注意 tauri-action 是 `releaseDraft: true`，**已公开的 Release 不要随便重跑**，以免被置回草稿（v0.3.3 实测两次抖动后第三次重跑成功）。
 - 推送 master 会同时触发 `Pages`、`Gitee Mirror`、`CI`；公告（`site/announcement.json`）一旦进 master 就立马上线，
   所以「版本号提交」和「公告提交」要分开，确认要发版时再推公告。
 

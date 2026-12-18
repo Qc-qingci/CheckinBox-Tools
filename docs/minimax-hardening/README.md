@@ -44,7 +44,8 @@ D 暂缓的原因：手上没有订阅了会员套餐的账号，接口返回结
 | 写客户端前保活 | ✅ 刷新不了就中止换号 | ❌ 直接写库里那份 | 本地更安全 |
 | 换号备份 | ✅ 多代 + 成组 + 可回滚（命令行可回滚） | 只保留第一次 | 上游仍是 R7 |
 | 多开隔离 | 不做（明确列为待办） | 每实例独立 `MINIMAX_DATA_DIR` | 方向不同 |
-| 配额数据源 | `credit/details`（分页流水） | 后端已换会员接口，**前端没跟上** | 见 D |
+| 配额数据源 | `credit/details`（已按 `total_count` 翻页，v0.3.0 起按签到/购买分组） | 后端已换会员接口，**前端没跟上** | 见 D；D 仍暂缓 |
+| 请求签名 / 域名 | ✅ 客户端同款公共参数 + `x-timestamp` / `x-signature` / `yy`；优先 `code.minimax.cn`，失败回退 `agent.minimax.cn`（v0.3.3，2026-12-17） | 未见对应实现 | 缺签名时 claim 返回成功但不入账 |
 | 会话归属 | **本机 sqlite，无账号字段**（见 E） | 未核实 | 换号不需要迁移，也不该搬它的库 |
 
 ## 验收标准
@@ -73,6 +74,24 @@ B/C/D 里：
 ## 回归测试
 
 - [REGRESSION-CHECKLIST.md](REGRESSION-CHECKLIST.md) —— A / B / C 的人工回归清单（每条都有预期结果与判定点）
+
+## 2026-12-17 补充：请求签名校验与双域名（v0.3.3）
+
+- **现象**：签到日志显示 `签到成功 +1000 积分`，但额度批次里查不到新积分，status 仍是可领取；
+  两个账号都复现。
+- **根因**：上游对 `signin/status`、`signin/claim`、`credit/details` 等接口增加了桌面客户端参数与
+  请求签名校验（`x-timestamp` / `x-signature` / `yy`，MD5 盐值 `I*7Cf%WZ#S&%1RlZJ&C2`，
+  `yy` 后缀 `ooui`）。缺签名时 claim 仍返回 `claim_result=1`，但服务端不持久化。
+- **修复**（`providers/minimax.rs::build_signed_params` / `sign_payload`）：按 3.1.27 客户端
+  `request.interceptors` 协议补齐公共参数（`device_platform / biz_id / app_id / version_code /
+  unix / timezone_offset / is_desktop / desktop_version / device_id / user_id / os_name / ... /
+  timezone_id / client=desktop`）和三个签名头；`user_id` 取 `user/info` 的 `realUserID`
+  （按账号缓存），`device_id` 由账号 id 稳定派生。
+- **双域名**：新版客户端默认域名是 `code.minimax.cn`，旧版是 `agent.minimax.cn`；请求优先新域名，
+  网络错误 / 5xx / 404 自动回退旧域名（账户 token 与业务接口共用同一后端，低版本客户端用户不受影响）。
+- **验证**：签名 claim 在两个域名均返回正确 `claim_result`，当天两账号补签后积分实际到账；
+  单测覆盖 MD5 / `yy` / `x-signature` 向量与参数完整性（`cargo test --lib minimax`）。
+- 账号主 `PROJECT-STATUS.md` §6 / §8 已同步记录本条。
 
 ## 相关背景文档
 

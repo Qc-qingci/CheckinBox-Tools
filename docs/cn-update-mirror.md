@@ -1,6 +1,6 @@
 # 国内更新源方案：Gitee Releases 镜像 + 多源回退
 
-> 状态：**客户端改造 + 发版同步脚本已完成（dry-run 通过）；待配置 GITEE_TOKEN 实跑 + 发 v0.2.5**（2026-11-29）
+> 状态：**已上线并随 v0.2.5 起发布；v0.3.3（2026-12-17）复核 GitHub `latest.json` 与 Gitee `update/latest-cn.json` 均为 0.3.3**
 > 目标版本：v0.2.5 起
 
 ## 1. 问题
@@ -103,7 +103,7 @@ Tauri updater 的 `endpoints` 在 `tauri.conf.json` 里配置、**编译进 exe*
 
 ### 3.6 失败兜底（建议）
 
-- 检查全部源失败时，侧栏更新区域显示「更新源不可达，去镜像站手动下载」，链接到 Qoder 镜像站；
+- 检查全部源失败时，侧栏更新区域显示「更新源不可达，去镜像站手动下载」，链接到国内镜像站（当前 `https://2i6tw9xlniltg.space.mcode.cn/`）；
 - 可选：把最近一次成功的源记到配置里，下次优先请求，减少无谓探测。
 
 ### 3.7 可选增强：远程可修复的源
@@ -167,7 +167,7 @@ node scripts/sync-gitee-release.mjs --tag v0.2.4 --version 0.2.4 --assets-dir gi
 
 - Gitee 免费版对单附件大小、仓库总容量、附件匿名下载频次都有限制（具体数值以 Gitee 当前规则为准，实施前需实测）；
 - 集中下载可能触发登录要求、验证码或限速，表现为「检查到更新但下载失败」；
-- 应对：安装包本身只有 3–5MB，压力不大；但仍建议**保留第二个国内源**（对象存储或 Qoder 镜像站），且清单优先放在直链静态文件上。
+- 应对：安装包本身只有 3–5MB，压力不大；但仍建议**保留第二个国内源**（对象存储或国内镜像站），且清单优先放在直链静态文件上。
 
 ### 5.3 直链格式
 
@@ -177,10 +177,10 @@ node scripts/sync-gitee-release.mjs --tag v0.2.4 --version 0.2.4 --assets-dir gi
 
 ## 6. 需要的输入（实施前确认）
 
-- [x] Gitee 仓库：`skyblueee_1024/CheckinBox-Tools`（公开、`master`、已有 v0.2.4 tag、暂无 Release）；
-- [ ] 具有仓库写权限的私人令牌（写入 GitHub Secrets，**不要提交到仓库**）；
-- [ ] 在 Gitee 建 `update` 分支（只放 `latest-cn.json`，镜像同步不会覆盖它）；
-- [ ] 第二个国内源选型：对象存储（OSS/COS）或复用 Qoder 镜像站（建议至少留一个，源列表编译进 exe 后无法远程替换）；
+- [x] Gitee 仓库：`skyblueee_1024/CheckinBox-Tools`（公开、`master`）；Gitee Release 与 `update` 分支清单已由 workflow 自动维护；
+- [x] 具有仓库写权限的私人令牌（`GITEE_TOKEN` 已写入 GitHub Secrets，需要 `projects` 权限，**不要提交到仓库**）；
+- [x] 在 Gitee 建 `update` 分支（只放 `latest-cn.json`，镜像同步不会覆盖它）；
+- [x] 第二个国内源选型：官网镜像站当前托管在 MiniMax Code 站点 `https://2i6tw9xlniltg.space.mcode.cn/`（自动更新第二源仍为 GitHub，清单在 Gitee `update` 分支）；
 - [ ] 是否要做 3.7 的「公告下发更新源」远程修复能力；
 - [ ] 更新源选择器的默认档位确认（已按「自动」实现）。
 
