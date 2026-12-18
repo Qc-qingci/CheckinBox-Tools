@@ -725,7 +725,19 @@ fn parse_passport_info(raw: &Value) -> (Option<String>, Option<String>, Option<S
 // Provider 实现
 // ---------------------------------------------------------------------------
 
-static DOUBAO_CLICK_ATTEMPTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// 串行化点击尝试记录的读写，避免多账号并发签到互相覆盖。
+static DOUBAO_CLICK_ATTEMPTS_LOCK: Mutex<()> = Mutex::new(());
+
+fn click_attempts_file() -> PathBuf {
+    crate::core::paths::data_dir().join("doubao_click_attempts.json")
+}
+
+fn load_click_attempts(path: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
 
 fn cn_today_key() -> String {
     let offset = chrono::FixedOffset::east_opt(8 * 3600).expect("+8 时区");
@@ -736,21 +748,27 @@ fn cn_today_key() -> String {
 }
 
 fn click_attempted_today(account_id: &str, today: &str) -> bool {
-    DOUBAO_CLICK_ATTEMPTS
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|(id, date)| id == account_id && date == today)
+    let _guard = DOUBAO_CLICK_ATTEMPTS_LOCK.lock().unwrap();
+    load_click_attempts(&click_attempts_file())
+        .get(account_id)
+        .map(|date| date == today)
+        .unwrap_or(false)
+}
+
+fn mark_click_attempted_at(path: &Path, account_id: &str, today: &str) {
+    let mut attempts = load_click_attempts(path);
+    if attempts.get(account_id).map(String::as_str) == Some(today) {
+        return;
+    }
+    attempts.insert(account_id.to_string(), today.to_string());
+    if let Ok(text) = serde_json::to_string_pretty(&attempts) {
+        let _ = crate::core::paths::atomic_write(path, text.as_bytes());
+    }
 }
 
 fn mark_click_attempted(account_id: &str, today: &str) {
-    let mut guard = DOUBAO_CLICK_ATTEMPTS.lock().unwrap();
-    if !guard
-        .iter()
-        .any(|(id, date)| id == account_id && date == today)
-    {
-        guard.push((account_id.to_string(), today.to_string()));
-    }
+    let _guard = DOUBAO_CLICK_ATTEMPTS_LOCK.lock().unwrap();
+    mark_click_attempted_at(&click_attempts_file(), account_id, today);
 }
 
 fn find_system_browser() -> Option<PathBuf> {
@@ -1524,6 +1542,30 @@ mod tests {
         let provider = DoubaoProvider::new();
         assert!(provider.supports_claim());
         assert!(provider.claim_blocked_reason().is_none());
+    }
+
+    #[test]
+    fn 点击尝试记录落盘且跨天重置() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("doubao_click_attempts.json");
+        assert!(!load_click_attempts(&path).contains_key("acc-1"));
+
+        mark_click_attempted_at(&path, "acc-1", "2026-12-18");
+        // 模拟重启后重新读盘，仍能记住今天已经点过
+        assert_eq!(
+            load_click_attempts(&path).get("acc-1").map(String::as_str),
+            Some("2026-12-18")
+        );
+        // 次日日期不同，不算今日已尝试
+        assert_ne!(
+            load_click_attempts(&path).get("acc-1").map(String::as_str),
+            Some("2026-12-19")
+        );
+        mark_click_attempted_at(&path, "acc-1", "2026-12-19");
+        assert_eq!(
+            load_click_attempts(&path).get("acc-1").map(String::as_str),
+            Some("2026-12-19")
+        );
     }
 
     #[test]
