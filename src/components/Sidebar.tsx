@@ -40,7 +40,7 @@ export const SETTINGS_ID = "__settings__";
 
 const CHECKINBOX_WEBSITES = [
   { label: "官网", url: "https://skyblueeelabs.github.io/CheckinBox-Tools/" },
-  { label: "镜像站", url: "https://checkinbox-tools-uwpjuqh846z.qoder.zone/" },
+  { label: "镜像站", url: "https://2i6tw9xlniltg.space.mcode.cn/" },
 ];
 
 interface DragState {

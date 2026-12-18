@@ -85,7 +85,7 @@ describe("桌面窗口", () => {
     const websites = within(await screen.findByRole("group", { name: "CheckinBox 网站" }));
     for (const [name, url] of [
       ["官网", "https://skyblueeelabs.github.io/CheckinBox-Tools/"],
-      ["镜像站", "https://checkinbox-tools-uwpjuqh846z.qoder.zone/"],
+      ["镜像站", "https://2i6tw9xlniltg.space.mcode.cn/"],
     ]) {
       const link = websites.getByRole("link", { name });
       expect(link).toHaveAttribute("href", url);
