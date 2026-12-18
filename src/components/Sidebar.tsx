@@ -62,12 +62,12 @@ const SECTION_META: { mode: ClaimMode; label: string; hint: string }[] = [
   {
     mode: "auto",
     label: "自动签到",
-    hint: "平台每天都发福利，本工具可以自动领取：WorkBuddy / MiniMax Code / Trae 免费用户可领；Qoder CN 限新注册或付费用户",
+    hint: "平台每天都发福利，本工具可以自动领取：WorkBuddy / MiniMax Code / Trae / 豆包免费用户可领；Qoder CN 限新注册或付费用户",
   },
   {
     mode: "manual",
     label: "需手动领取",
-    hint: "有每日福利但只能在官方页面 / 客户端手动领：豆包受活动页风控限制（710010702）；ZCode 的 Tokens 活动暂时下线",
+    hint: "有每日福利但只能在官方页面 / 客户端手动领：ZCode 的 Tokens 活动暂时下线",
   },
   {
     mode: "none",

@@ -351,8 +351,8 @@ fn default_agent_order() -> Vec<String> {
         "minimax",
         "trae",
         "codearts",
-        "qoder",
         "doubao",
+        "qoder",
         "zcode",
         "miaoshou",
     ]
@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(
             order,
             vec![
-                "workbuddy", "minimax", "trae", "codearts", "qoder", "doubao", "zcode",
+                "workbuddy", "minimax", "trae", "codearts", "doubao", "qoder", "zcode",
                 "miaoshou"
             ]
         );
@@ -557,7 +557,8 @@ mod tests {
         // 自动签到区里 Qoder 排最后（免费用户没每日签到，付费 / 新用户有），
         // 但仍排在「需手动领取」之前。
         assert!(pos("qoder") > pos("codearts"));
-        assert!(pos("qoder") < pos("doubao"));
+        assert!(pos("qoder") > pos("doubao"));
+        assert!(pos("qoder") < pos("zcode"));
     }
 
     #[test]

@@ -40,13 +40,13 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
     {
       mode: "auto",
       label: "自动签到",
-      hint: "WorkBuddy / MiniMax Code / Trae 免费用户每天可领；Qoder CN 限新注册或付费用户",
+      hint: "WorkBuddy / MiniMax Code / Trae / 豆包免费用户每天可领；Qoder CN 限新注册或付费用户",
       items: autoGroups,
     },
     {
       mode: "manual",
       label: "需手动领取",
-      hint: "豆包受活动页风控限制只能手动签；ZCode 的 Tokens 活动暂时下线",
+      hint: "ZCode 的 Tokens 活动暂时下线",
       items: manualGroups,
     },
     {

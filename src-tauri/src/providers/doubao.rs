@@ -2,20 +2,18 @@
 //!
 //! 产品标识：`doubao`，客户端 `Doubao.exe`，数据目录 `%LOCALAPPDATA%\Doubao\User Data`。
 //!
-//! **能力边界（2026-11-27 真机实测后定稿）**：只做「账号导入 + 签到状态 + 额度」，
-//! `supports_claim()` 返回 `false` —— 每日签到必须在豆包官方页面完成，本工具不代签。
-//!   * 领取接口 `/alice/ug/campaign/landing/checkin` 强校验官方前端 SDK 生成的
-//!     `a_bogus` / `msToken` / `AgwCommonParam`。纯 HTTP 提交实测返回 HTTP 200 +
-//!     `code=710010702`，账号状态不变；开源方案 `L0NE-6/DoubaoWork-Daily` 也明确
-//!     不伪造这两个字段。
-//!   * 尝试过「隐藏 WebView2 打开官方活动页代点」，实测失败（09:36 那次）：
-//!     `set_cookie` 注入的 `sessionid` 没有落进账号独立 profile（profile 的 Cookies
-//!     库里只有站点自生成的 `ttwid`/`s_v_web_id`），页面按未登录态在
-//!     `/pc/agent-explore` 与 `/chat/?ghh=1&loginSuccessBackUrl=…` 之间反复跳转，
-//!     注入脚本每个文档都活不过自己的 24s 兜底计时，最终 32s 超时。已移除该实现。
-//!   * 现在只保留「可领取」提醒（`notify_claim_reminder`），由用户去官方页面点。
+//! **能力（2026-12-17 重新接入自动签到，本地观察阶段）**：账号导入 + 签到状态 + 额度 + 自动签到。
 //!
-//! 协议说明（综合开源方案 `L0NE-6/DoubaoWork-Daily`、`smart-open/TraeWorkAssistant` 与本机实测）：
+//! 历史坑：2026-11-27 纯 HTTP 领取只带旧参数信封、也没做 click 上报，被 HTTP 200 +
+//! `code=710010702` 拒绝并下线代签。2026-12-17 复测发现：即使补齐新信封、`landing/report`
+//! 与完整 Cookie，本机账号仍然 `710010702`；L0NE-6/DoubaoWork-Daily 2026-12-14 的更新也确认
+//! `biz_params` 仍依赖官方活动页 SDK，并且**未签到时反复直接请求 `landing/checkin` 收到
+//! 710010702 有概率吃掉当天额度且不可回滚**。
+//!
+//! 因此现在只通过本机 Edge/Chrome 无头模式打开官方活动页、让页面自己的 JS 点击签到，
+//! 不再直接调用 `landing/checkin`；同一账号每天最多点击一次，未确认到账则回退为手动确认。
+//!
+//! 协议说明（综合开源方案与本机实测）：
 //!   * **本机导入**：豆包桌面端（Chromium 147）对 `Cookies` SQLite 做了客户端级二次加密，
 //!     但把当前所有已登录账号的明文 `uid:sessionid` 与昵称缓存在
 //!     `%LOCALAPPDATA%\Doubao\User Data\Local State` → `saman.local_storage_app_for_web.enterprise`
@@ -27,8 +25,9 @@
 //!   * **签到链路**：
 //!     1. `POST /alice/user/launch` 取当前账号实际投放的活动组 `data.ug_campaign_info.campaign_group_code`；
 //!     2. `POST /alice/ug/campaign/v3/detail/`（非 v3 组走 `/alice/ug/campaign/list/`）查询每日签到任务与状态；
-//!     3. 未签时优先走 `POST /alice/ug/campaign/landing/checkin` (`{"scene": group}`)，旧口径
-//!        `task_status == 2` 走 `POST /alice/ug/campaign/item/reward/claim/`，完成后回查详情确认。
+//!     3. 未签时用本机 Edge/Chrome 无头模式加载 `https://www.doubao.com/pc/agent-explore`，
+//!        注入账号 Cookie 后用真实鼠标事件点击页面上的「立即签到」按钮（由页面 SDK 生成签名参数）；
+//!     4. 用详情与 `POST /alice/ug/campaign/quota/records/` 复核，确认真的到账才报成功。
 //!   * **额度查询**：
 //!     `POST /alice/commerce/sale/subscription/quota/summary/`（`{"product_line":"membership"}`）
 //!     注意带 `agw-js-conv: str` 时上游会把 int64 序列化成字符串（如 `"200"`），需兼容字符串和数字。
@@ -37,35 +36,40 @@
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::core::provider::{
-    Account, AccountProfile, CheckinStatus, ClaimMode, ClaimOutcome, ClaimState, CreditGroup,
-    CreditItem, Provider, Quota,
+    Account, AccountProfile, CheckinStatus, ClaimOutcome, ClaimState, CreditGroup, CreditItem,
+    Provider, Quota,
 };
 
 const BASE_URL: &str = "https://www.doubao.com";
 const DEFAULT_SCENE: &str = "pc_incentive_task_mvp_v3";
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.33.5";
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.33.3";
 const REFERER: &str = "https://www.doubao.com/pc/agent-explore";
-const LAUNCH_QUERY: &str = "aid=1044603&real_aid=1044603&device_platform=web&version_code=20800&samantha_web=1&web_platform=desktop&doubao_device_platform=desktop&client_platform=pc_client&pkg_type=release_version&runtime=web&runtime_version=3.42.2&pc_version=2.33.5&doubao_pc_version=2.33.5&use-olympus-account=1&language=zh&region=CN&sys_region=CN";
-const DESKTOP_QUERY: &str = "version_code=20800&language=zh&device_platform=web&aid=497858&real_aid=497858&pc_version=2.33.5&samantha_web=1&web_platform=desktop&use-olympus-account=1";
+const LAUNCH_QUERY: &str = "aid=1044603&real_aid=1044603&device_platform=web&version_code=20800&samantha_web=1&web_platform=desktop&doubao_device_platform=desktop&client_platform=pc_client&pkg_type=release_version&runtime=web&runtime_version=3.42.2&pc_version=2.33.3&doubao_pc_version=2.33.3&use-olympus-account=1&language=zh&region=CN&sys_region=CN";
+/// 活动接口的客户端信封参数；缺了会被判 invalid param 或落到风控拒绝。
+const DESKTOP_QUERY: &str = "version_code=20800&language=zh&device_platform=web&doubao_device_platform=web&aid=497858&real_aid=497858&pkg_type=release_version&pc_version=2.33.3&doubao_pc_version=5.76.11&region=CN&sys_region=CN&samantha_web=1&web_platform=desktop&use-olympus-account=1&runtime_version=5.76.11&runtime=web&web_tab_id=0";
+const DETAIL_PATH_V3: &str = "/alice/ug/campaign/v3/detail/";
+const DETAIL_PATH_LIST: &str = "/alice/ug/campaign/list/";
+const RECORDS_PATH: &str = "/alice/ug/campaign/quota/records/";
 
 /// 认证失效业务码（会话已过期或被吊销）
 const CODE_AUTH_EXPIRED: i64 = 710012001;
 /// 风控验证码业务码
 const CODE_RATE_LIMIT: i64 = 710022004;
-/// 官方活动页 SDK 参数校验拒绝码
-const CODE_SDK_REQUIRED: i64 = 710010702;
+/// 平台侧灰度/风控/时段临时拒绝签到（接口和登录态本身正常）
+const CODE_SIGNIN_CLOSED: i64 = 710010702;
 
 pub const LOGIN_WINDOW_URL: &str = "https://www.doubao.com/chat/";
 
-/// 为什么不能在工具里代签：领取接口要求官方活动页 SDK 生成的风控字段。
-const CLAIM_BLOCKED_REASON: &str =
-    "豆包签到要在官方页面完成：领取接口要求官方活动页 SDK 生成 a_bogus / msToken 等风控字段，纯接口提交会被 710010702 拦截，请到豆包客户端或官网活动页手动签到";
+const SIGNIN_CLOSED_MESSAGE: &str =
+    "豆包平台暂时拒绝签到（710010702，可能是灰度/风控/时段限制），稍后重试";
 
 // ---------------------------------------------------------------------------
 // 数值解析（兼容 agw-js-conv: str 的字符串数值与常规 JSON 数字）
@@ -421,6 +425,85 @@ fn find_daily_task(detail: &Value) -> Option<DailyTaskInfo> {
     None
 }
 
+fn resp_code(raw: &Value) -> Option<i64> {
+    raw.get("code").and_then(json_i64)
+}
+
+fn resp_msg(raw: &Value) -> String {
+    raw.get("message")
+        .or_else(|| raw.get("msg"))
+        .or_else(|| raw.get("error_detail").and_then(|d| d.get("message")))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn check_response_error(path: &str, status: u16, raw: &Value) -> Result<()> {
+    let code = resp_code(raw);
+    let msg = resp_msg(raw);
+    let ok_code =
+        matches!(code, None | Some(0)) || (code == Some(200) && path.starts_with("/alice/ug/"));
+    if (200..300).contains(&status) && ok_code {
+        return Ok(());
+    }
+    if status == 401
+        || code == Some(CODE_AUTH_EXPIRED)
+        || msg.to_ascii_lowercase().contains("not logged in")
+    {
+        return Err(anyhow!("豆包登录态已失效（HTTP 401），请重新导入或登录"));
+    }
+    if status == 429 || code == Some(CODE_RATE_LIMIT) {
+        return Err(anyhow!("豆包触发风控或限流，请在豆包客户端验证后再试"));
+    }
+    if code == Some(CODE_SIGNIN_CLOSED) {
+        return Err(anyhow!("{SIGNIN_CLOSED_MESSAGE}"));
+    }
+    let detail = if msg.is_empty() {
+        format!("HTTP {status} / code={}", code.unwrap_or(-1))
+    } else {
+        format!("{msg}（code={}）", code.unwrap_or(-1))
+    };
+    Err(anyhow!("豆包接口错误：{detail}"))
+}
+
+/// 北京时间当天 0 点的毫秒时间戳（豆包签到按 +8 重置）。
+fn cn_day_start_ms() -> i64 {
+    let offset = chrono::FixedOffset::east_opt(8 * 3600).expect("+8 时区");
+    let now = chrono::Utc::now().with_timezone(&offset);
+    now.date_naive()
+        .and_hms_opt(0, 0, 0)
+        .expect("零点")
+        .and_local_timezone(offset)
+        .single()
+        .map(|dt| dt.timestamp_millis())
+        .unwrap_or(0)
+}
+
+/// 额度流水里是否有今天的 `daily_signin` 入账记录，有则返回奖励额度。
+fn today_signin_record_amount(records: &Value) -> Option<i64> {
+    let start = cn_day_start_ms();
+    let end = start + 86_400_000;
+    let list = records
+        .get("data")
+        .and_then(|d| d.get("records"))
+        .or_else(|| records.get("records"))
+        .and_then(Value::as_array)?;
+    for rec in list {
+        if rec.get("task_code").and_then(Value::as_str) != Some("daily_signin") {
+            continue;
+        }
+        let ts = rec
+            .get("create_time_ms")
+            .and_then(json_i64)
+            .unwrap_or(0);
+        if ts >= start && ts < end {
+            return Some(rec.get("amount").and_then(json_i64).unwrap_or(0));
+        }
+    }
+    None
+}
+
 fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
     let data = summary.get("data").filter(|d| d.is_object());
     let mut remaining = data
@@ -642,6 +725,256 @@ fn parse_passport_info(raw: &Value) -> (Option<String>, Option<String>, Option<S
 // Provider 实现
 // ---------------------------------------------------------------------------
 
+static DOUBAO_CLICK_ATTEMPTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn cn_today_key() -> String {
+    let offset = chrono::FixedOffset::east_opt(8 * 3600).expect("+8 时区");
+    chrono::Utc::now()
+        .with_timezone(&offset)
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+fn click_attempted_today(account_id: &str, today: &str) -> bool {
+    DOUBAO_CLICK_ATTEMPTS
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(id, date)| id == account_id && date == today)
+}
+
+fn mark_click_attempted(account_id: &str, today: &str) {
+    let mut guard = DOUBAO_CLICK_ATTEMPTS.lock().unwrap();
+    if !guard
+        .iter()
+        .any(|(id, date)| id == account_id && date == today)
+    {
+        guard.push((account_id.to_string(), today.to_string()));
+    }
+}
+
+fn find_system_browser() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    {
+        for var in ["PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"] {
+            if let Ok(root) = std::env::var(var) {
+                let root = PathBuf::from(root);
+                candidates.push(
+                    root.join("Microsoft")
+                        .join("Edge")
+                        .join("Application")
+                        .join("msedge.exe"),
+                );
+                candidates.push(
+                    root.join("Google")
+                        .join("Chrome")
+                        .join("Application")
+                        .join("chrome.exe"),
+                );
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        candidates.push(PathBuf::from(
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        ));
+        candidates.push(PathBuf::from(
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        ));
+        candidates.push(PathBuf::from(
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        ));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn free_local_port() -> Result<u16> {
+    let listener =
+        std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| anyhow!("取本地空闲端口失败：{e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| anyhow!("读取本地端口失败：{e}"))?
+        .port();
+    drop(listener);
+    Ok(port)
+}
+
+fn terminate_browser(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("taskkill");
+        cmd.args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000);
+        let _ = cmd.status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
+fn spawn_headless_browser(exe: &Path, profile: &Path, port: u16) -> Result<std::process::Child> {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args([
+        "--headless=new",
+        &format!("--remote-debugging-port={port}"),
+        &format!("--user-data-dir={}", profile.display()),
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-gpu",
+        "--window-size=1280,900",
+        &format!("--user-agent={UA}"),
+        "about:blank",
+    ])
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.spawn().map_err(|e| anyhow!("启动无头浏览器失败：{e}"))
+}
+
+struct CdpClient {
+    ws: tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    next_id: u64,
+}
+
+impl CdpClient {
+    async fn connect(ws_url: &str) -> Result<Self> {
+        let (ws, _) = tokio_tungstenite::connect_async(ws_url)
+            .await
+            .map_err(|e| anyhow!("连接无头浏览器调试端口失败：{e}"))?;
+        Ok(Self { ws, next_id: 0 })
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.next_id += 1;
+        let id = self.next_id;
+        let payload = json!({ "id": id, "method": method, "params": params }).to_string();
+        self.ws
+            .send(tokio_tungstenite::tungstenite::Message::Text(payload.into()))
+            .await
+            .map_err(|e| anyhow!("发送无头浏览器指令失败：{e}"))?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remain.is_zero() {
+                return Err(anyhow!("等待无头浏览器响应超时（{method}）"));
+            }
+            let next = tokio::time::timeout(remain, self.ws.next())
+                .await
+                .map_err(|_| anyhow!("等待无头浏览器响应超时（{method}）"))?;
+            let Some(msg) = next else {
+                return Err(anyhow!("无头浏览器连接已断开"));
+            };
+            let msg = msg.map_err(|e| anyhow!("无头浏览器通信失败：{e}"))?;
+            let text = match msg {
+                tokio_tungstenite::tungstenite::Message::Text(t) => t.to_string(),
+                tokio_tungstenite::tungstenite::Message::Binary(b) => {
+                    String::from_utf8_lossy(&b).into_owned()
+                }
+                tokio_tungstenite::tungstenite::Message::Close(_) => {
+                    return Err(anyhow!("无头浏览器连接已关闭"))
+                }
+                _ => continue,
+            };
+            let Ok(val) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            if val.get("id").and_then(Value::as_u64) != Some(id) {
+                continue;
+            }
+            if let Some(err) = val.get("error") {
+                return Err(anyhow!("无头浏览器操作失败（{method}）：{err}"));
+            }
+            return Ok(val.get("result").cloned().unwrap_or(Value::Null));
+        }
+    }
+
+    async fn eval(&mut self, expr: &str) -> Result<Value> {
+        let res = self
+            .call(
+                "Runtime.evaluate",
+                json!({ "expression": expr, "returnByValue": true, "awaitPromise": true }),
+            )
+            .await?;
+        if let Some(exc) = res.get("exceptionDetails") {
+            return Err(anyhow!("页面脚本执行失败：{exc}"));
+        }
+        Ok(res
+            .get("result")
+            .and_then(|r| r.get("value"))
+            .cloned()
+            .unwrap_or(Value::Null))
+    }
+
+    async fn eval_text(&mut self, expr: &str) -> String {
+        self.eval(expr)
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default()
+    }
+}
+
+async fn wait_devtools_ws(port: u16) -> Result<String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .unwrap_or_default();
+    for _ in 0..80 {
+        if let Ok(resp) = client
+            .get(format!("http://127.0.0.1:{port}/json/list"))
+            .send()
+            .await
+        {
+            if let Ok(v) = resp.json::<Value>().await {
+                if let Some(items) = v.as_array() {
+                    for item in items {
+                        if item.get("type").and_then(Value::as_str) == Some("page") {
+                            if let Some(ws) = item.get("webSocketDebuggerUrl").and_then(Value::as_str)
+                            {
+                                return Ok(ws.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Err(anyhow!("等待无头浏览器调试端口超时"))
+}
+
+fn parse_cookie_header(cookie: &str) -> Vec<(String, String)> {
+    cookie
+        .split(';')
+        .filter_map(|part| {
+            let (k, v) = part.split_once('=')?;
+            let k = k.trim();
+            let v = v.trim();
+            if k.is_empty() || v.is_empty() {
+                None
+            } else {
+                Some((k.to_string(), v.to_string()))
+            }
+        })
+        .collect()
+}
+
 pub struct DoubaoProvider {
     http: reqwest::Client,
 }
@@ -657,13 +990,13 @@ impl DoubaoProvider {
         Self { http }
     }
 
-    async fn post_json(
+    async fn post_raw(
         &self,
         path: &str,
         query: &str,
         cookie: &str,
         body: &Value,
-    ) -> Result<Value> {
+    ) -> Result<(u16, Value)> {
         let url = format!("{BASE_URL}{path}?{query}");
         let resp = self
             .http
@@ -680,49 +1013,31 @@ impl DoubaoProvider {
             .await
             .map_err(|e| anyhow!("请求豆包接口失败：{e}"))?;
 
-        let status = resp.status();
+        let status = resp.status().as_u16();
         let text = resp
             .text()
             .await
             .map_err(|e| anyhow!("读取豆包响应失败：{e}"))?;
-        let raw: Value = serde_json::from_str(&text)
-            .map_err(|_| anyhow!("豆包接口未返回有效 JSON（HTTP {}）", status.as_u16()))?;
-
-        let code = raw.get("code").and_then(json_i64);
-        let msg = raw
-            .get("message")
-            .or_else(|| raw.get("msg"))
-            .or_else(|| raw.get("error_detail").and_then(|d| d.get("message")))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-
-        let ok_code = matches!(code, None | Some(0))
-            || (code == Some(200) && path.starts_with("/alice/ug/"));
-
-        if !status.is_success() || !ok_code {
-            if status.as_u16() == 401
-                || code == Some(CODE_AUTH_EXPIRED)
-                || msg.to_ascii_lowercase().contains("not logged in")
-            {
-                return Err(anyhow!("豆包登录态已失效（HTTP 401），请重新导入或登录"));
-            }
-            if status.as_u16() == 429 || code == Some(CODE_RATE_LIMIT) {
-                return Err(anyhow!("豆包触发风控或限流，请在豆包客户端验证后再试"));
-            }
-            if code == Some(CODE_SDK_REQUIRED) {
-                return Err(anyhow!(
-                    "豆包签到受活动风控校验拦截（710010702），请先在豆包客户端点一次「立即签到」"
-                ));
-            }
-            let detail = if msg.is_empty() {
-                format!("HTTP {} / code={}", status.as_u16(), code.unwrap_or(-1))
-            } else {
-                format!("{msg}（code={}）", code.unwrap_or(-1))
-            };
-            return Err(anyhow!("豆包接口错误：{detail}"));
+        if status == 401 {
+            return Err(anyhow!("豆包登录态已失效（HTTP 401），请重新导入或登录"));
         }
+        if status == 429 {
+            return Err(anyhow!("豆包触发风控或限流，请在豆包客户端验证后再试"));
+        }
+        let raw: Value = serde_json::from_str(&text)
+            .map_err(|_| anyhow!("豆包接口未返回有效 JSON（HTTP {status}）"))?;
+        Ok((status, raw))
+    }
 
+    async fn post_json(
+        &self,
+        path: &str,
+        query: &str,
+        cookie: &str,
+        body: &Value,
+    ) -> Result<Value> {
+        let (status, raw) = self.post_raw(path, query, cookie, body).await?;
+        check_response_error(path, status, &raw)?;
         Ok(raw)
     }
 
@@ -758,9 +1073,9 @@ impl DoubaoProvider {
 
     async fn fetch_campaign_detail(&self, cookie: &str, group: &str) -> Result<Value> {
         let path = if group == DEFAULT_SCENE {
-            "/alice/ug/campaign/v3/detail/"
+            DETAIL_PATH_V3
         } else {
-            "/alice/ug/campaign/list/"
+            DETAIL_PATH_LIST
         };
         self.post_json(
             path,
@@ -769,6 +1084,230 @@ impl DoubaoProvider {
             &json!({ "campaign_group_code": group }),
         )
         .await
+    }
+
+    async fn resolve_campaign_group(&self, cookie: &str) -> String {
+        match self.fetch_launch(cookie).await {
+            Ok((Some(g), _)) if !g.trim().is_empty() => g,
+            _ => DEFAULT_SCENE.to_string(),
+        }
+    }
+
+    async fn fetch_campaign_records(&self, cookie: &str) -> Result<Value> {
+        self.post_json(
+            RECORDS_PATH,
+            DESKTOP_QUERY,
+            cookie,
+            &json!({ "page_size": 100 }),
+        )
+        .await
+    }
+
+    /// 用详情 + 额度流水复核今天是否真的签到成功，返回 `(已签, 到账额度)`。
+    async fn verify_claimed_today(&self, cookie: &str, group: &str) -> (bool, i64) {
+        if let Ok(detail) = self.fetch_campaign_detail(cookie, group).await {
+            if let Some(task) = find_daily_task(&detail) {
+                if task.checked_in_today {
+                    return (true, task.points);
+                }
+            }
+        }
+        if let Ok(records) = self.fetch_campaign_records(cookie).await {
+            if let Some(amount) = today_signin_record_amount(&records) {
+                return (true, amount);
+            }
+        }
+        (false, 0)
+    }
+
+    /// 用系统 Edge/Chrome 无头模式打开豆包官方活动页，走页面自己的 SDK 点击签到。
+    async fn browser_claim(
+        &self,
+        account: &Account,
+        cred: &Value,
+    ) -> Result<ClaimOutcome> {
+        let cookie = cookie_header_from_cred(cred)?;
+        let group = self.resolve_campaign_group(&cookie).await;
+
+        // 先查详情：已签直接返回，绝不重复点击
+        if let Ok(detail) = self.fetch_campaign_detail(&cookie, &group).await {
+            if let Some(task) = find_daily_task(&detail) {
+                if task.checked_in_today {
+                    return Ok(ClaimOutcome::already(task.points, "今日已签到"));
+                }
+            } else {
+                return Ok(ClaimOutcome::failed("当前账号未投放每日签到活动"));
+            }
+        }
+
+        let today = cn_today_key();
+        if click_attempted_today(&account.id, &today) {
+            return Ok(ClaimOutcome::failed(
+                "今日已尝试过豆包自动签到但未确认到账；为避免重复触发平台限制，今天不再重复点击，请稍后刷新或在客户端确认",
+            ));
+        }
+
+        let Some(exe) = find_system_browser() else {
+            return Ok(ClaimOutcome::failed(
+                "未找到可用的 Edge / Chrome 浏览器；豆包自动签到需要浏览器环境打开官方活动页",
+            ));
+        };
+        let profile = tempfile::tempdir().map_err(|e| anyhow!("创建临时浏览器目录失败：{e}"))?;
+        let port = free_local_port()?;
+        let mut child = spawn_headless_browser(&exe, profile.path(), port)?;
+        let outcome = self
+            .browser_claim_inner(&cookie, &group, port, &account.id, &today)
+            .await;
+        terminate_browser(&mut child);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(profile);
+        outcome
+    }
+
+    async fn browser_claim_inner(
+        &self,
+        cookie: &str,
+        group: &str,
+        port: u16,
+        account_id: &str,
+        today: &str,
+    ) -> Result<ClaimOutcome> {
+        let ws_url = wait_devtools_ws(port).await?;
+        let mut cdp = CdpClient::connect(&ws_url).await?;
+        cdp.call("Network.enable", json!({})).await?;
+        cdp.call("Page.enable", json!({})).await?;
+        for (name, value) in parse_cookie_header(cookie) {
+            let _ = cdp
+                .call(
+                    "Network.setCookie",
+                    json!({
+                        "name": name,
+                        "value": value,
+                        "domain": ".doubao.com",
+                        "path": "/",
+                        "secure": true,
+                        "httpOnly": true,
+                    }),
+                )
+                .await;
+        }
+        cdp.call(
+            "Page.navigate",
+            json!({ "url": "https://www.doubao.com/pc/agent-explore" }),
+        )
+        .await?;
+
+        let mut clicked = false;
+        let mut block_reason: Option<String> = None;
+
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let text = cdp
+                .eval_text("document.body ? document.body.innerText : ''")
+                .await;
+            if text.contains("仅支持在豆包电脑版") {
+                block_reason = Some("页面提示仅支持在豆包电脑版参与".to_string());
+                break;
+            }
+            if text.contains("当前暂不符合领取条件") {
+                block_reason = Some("页面提示当前暂不符合领取条件".to_string());
+                break;
+            }
+            if !text.contains("每日签到") {
+                continue;
+            }
+            if text.contains("今日已签到") || text.contains("明日再来") {
+                let (claimed, pts) = self.verify_claimed_today(cookie, group).await;
+                if claimed {
+                    let points = if pts > 0 { pts } else { 200 };
+                    return Ok(ClaimOutcome::already(points, "今日已签到"));
+                }
+            }
+
+            let rect = cdp
+                .eval(
+                    r#"(()=>{
+                        const wants=['立即签到','立即领取','立即领','去签到','领取'];
+                        const nodes=[...document.querySelectorAll('button,[role=button],a')];
+                        let target=null;
+                        for(const w of wants){
+                            target=nodes.find(e=>((e.innerText||'').trim()===w)||((e.innerText||'').includes(w)&&(e.innerText||'').trim().length<=8));
+                            if(target) break;
+                        }
+                        if(!target) return null;
+                        target.scrollIntoView({block:'center'});
+                        const r=target.getBoundingClientRect();
+                        if(r.width<=0||r.height<=0) return null;
+                        return {x:r.left+r.width/2,y:r.top+r.height/2,text:(target.innerText||'').trim()};
+                    })()"#,
+                )
+                .await
+                .unwrap_or(Value::Null);
+            if rect.is_object() {
+                if let (Some(x), Some(y)) = (rect["x"].as_f64(), rect["y"].as_f64()) {
+                    mark_click_attempted(account_id, today);
+                    let _ = cdp
+                        .call(
+                            "Input.dispatchMouseEvent",
+                            json!({ "type": "mouseMoved", "x": x, "y": y }),
+                        )
+                        .await;
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                    let _ = cdp
+                        .call(
+                            "Input.dispatchMouseEvent",
+                            json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 }),
+                        )
+                        .await;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    let _ = cdp
+                        .call(
+                            "Input.dispatchMouseEvent",
+                            json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 }),
+                        )
+                        .await;
+                    clicked = true;
+                    break;
+                }
+            }
+        }
+
+        if !clicked {
+            let reason = block_reason.unwrap_or_else(|| {
+                "未找到可点击的签到按钮（可能活动改版、登录态未生效或账号无签到任务）"
+                    .to_string()
+            });
+            let (claimed, pts) = self.verify_claimed_today(cookie, group).await;
+            if claimed {
+                let points = if pts > 0 { pts } else { 200 };
+                return Ok(ClaimOutcome::already(points, "今日已签到"));
+            }
+            return Ok(ClaimOutcome::failed(format!("豆包自动签到：{reason}")));
+        }
+
+        // 点击后用详情 + 流水复核到账，最多等 10 秒
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let (claimed, pts) = self.verify_claimed_today(cookie, group).await;
+            if claimed {
+                let points = if pts > 0 { pts } else { 200 };
+                return Ok(ClaimOutcome::claimed(
+                    points,
+                    format!("签到成功 +{points} 额度"),
+                ));
+            }
+        }
+        let text = cdp
+            .eval_text("document.body ? document.body.innerText.slice(0,500) : ''")
+            .await;
+        if text.contains("暂不符合领取条件") || text.contains("系统错误") {
+            return Ok(ClaimOutcome::failed(
+                "豆包平台暂未接受本次签到（可能灰度/风控/时段限制）；今天不再重复点击，请稍后手动确认",
+            ));
+        }
+        Ok(ClaimOutcome::failed(
+            "已在豆包活动页点击签到，但暂未确认到账；今天不再重复点击，请稍后刷新查看",
+        ))
     }
 
     /// 校验内置登录窗拿到的 Cookie 是否有效，并返回带权威 uid 与真实昵称的账号。
@@ -874,20 +1413,12 @@ impl Provider for DoubaoProvider {
         Ok(status_from_detail(&detail))
     }
 
-    /// 豆包每日签到必须在官方页面完成，本工具不代签（`supports_claim() == false`）。
+    /// 豆包每日签到：用本机无头浏览器打开官方活动页点击（页面 SDK 生成 biz_params/Agw 参数）。
     ///
-    /// 领取接口强校验官方前端 SDK 生成的风控字段，纯 HTTP 实测固定 `710010702`；
-    /// 隐藏 WebView2 代点的方案也已实测失败（详见文件头注释）。
-    async fn claim(&self, _account: &Account, _cred: &Value) -> Result<ClaimOutcome> {
-        Ok(ClaimOutcome::failed(CLAIM_BLOCKED_REASON))
-    }
-
-    fn claim_mode(&self) -> ClaimMode {
-        ClaimMode::Manual
-    }
-
-    fn claim_blocked_reason(&self) -> Option<&'static str> {
-        Some(CLAIM_BLOCKED_REASON)
+    /// 纯 HTTP 链路（`claim_http`）在部分账号上固定被 `710010702` 拒绝，且反复请求有
+    /// 吃掉当天额度的风险，所以默认不走纯 HTTP；保留作排障参考。
+    async fn claim(&self, account: &Account, cred: &Value) -> Result<ClaimOutcome> {
+        self.browser_claim(account, cred).await
     }
 
     async fn quota(&self, _account: &Account, cred: &Value) -> Result<Quota> {
@@ -957,9 +1488,9 @@ fn status_from_detail(detail: &Value) -> CheckinStatus {
             points: task.points,
             streak_days: task.streak_days,
             message: if task.points > 0 {
-                format!("可领 +{}（需到豆包官方页面签到）", task.points)
+                format!("可领 +{} 额度", task.points)
             } else {
-                "今日可签到（需到豆包官方页面签到）".to_string()
+                "今日可签到".to_string()
             },
             ..Default::default()
         }
@@ -989,13 +1520,141 @@ mod tests {
     }
 
     #[test]
-    fn 豆包不代签_能力声明() {
+    fn 豆包支持自动签到_能力声明() {
         let provider = DoubaoProvider::new();
-        assert!(!provider.supports_claim());
-        assert!(provider
-            .claim_blocked_reason()
-            .unwrap_or_default()
-            .contains("710010702"));
+        assert!(provider.supports_claim());
+        assert!(provider.claim_blocked_reason().is_none());
+    }
+
+    #[test]
+    fn 当日签到流水按北京时间识别() {
+        let offset = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        let now = chrono::Utc::now().with_timezone(&offset);
+        let today_start = now
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_local_timezone(offset)
+            .single()
+            .unwrap()
+            .timestamp_millis();
+        let records = json!({
+            "data": { "records": [
+                { "task_code": "daily_signin", "create_time_ms": today_start - 86_400_000, "amount": 200 },
+                { "task_code": "daily_signin", "create_time_ms": today_start + 1000, "amount": 400 },
+            ]}
+        });
+        assert_eq!(today_signin_record_amount(&records), Some(400));
+        let none = json!({ "data": { "records": [
+            { "task_code": "c2b_guide", "create_time_ms": today_start + 1000, "amount": 100 },
+            { "task_code": "daily_signin", "create_time_ms": today_start - 1000, "amount": 200 },
+        ]}});
+        assert_eq!(today_signin_record_amount(&none), None);
+    }
+
+    /// 只读/真机探针：用本机账号跑一遍 status → claim → status。
+    /// 手动跑：`cargo test --lib -- --ignored 豆包真机签到探针 --nocapture`
+    #[tokio::test]
+    #[ignore = "依赖本机豆包账号与网络，手动跑"]
+    async fn 豆包真机签到探针() {
+        let store = crate::core::store::AccountStore::load().expect("加载账号池失败");
+        let account = store
+            .list_of("doubao")
+            .into_iter()
+            .next()
+            .expect("账号池里没有 doubao 账号");
+        let cred = store
+            .credential("doubao", &account.id)
+            .expect("凭据解密失败");
+        let provider = DoubaoProvider::new();
+        match provider.status(&account, &cred).await {
+            Ok(st) => eprintln!("[probe] before: {:?} points={} msg={}", st.state, st.points, st.message),
+            Err(e) => eprintln!("[probe] before ERROR: {e}"),
+        }
+        match provider.claim(&account, &cred).await {
+            Ok(out) => eprintln!("[probe] claim: {:?} points={} msg={}", out.state, out.points, out.message),
+            Err(e) => eprintln!("[probe] claim ERROR: {e}"),
+        }
+        match provider.status(&account, &cred).await {
+            Ok(st) => eprintln!("[probe] after: {:?} points={} msg={}", st.state, st.points, st.message),
+            Err(e) => eprintln!("[probe] after ERROR: {e}"),
+        }
+    }
+
+    /// 无头浏览器只读探针：验证 Edge/Chrome CDP 链路能加载官方活动页（不点击）。
+    #[tokio::test]
+    #[ignore = "依赖本机浏览器/豆包 cookie，手动跑"]
+    async fn 豆包无头浏览器探针() {
+        let store = crate::core::store::AccountStore::load().expect("加载账号池失败");
+        let account = store
+            .list_of("doubao")
+            .into_iter()
+            .next()
+            .expect("账号池里没有 doubao 账号");
+        let cred = store
+            .credential("doubao", &account.id)
+            .expect("凭据解密失败");
+        let cookie = cookie_header_from_cred(&cred).expect("cookie");
+        let exe = find_system_browser().expect("未找到 Edge/Chrome");
+        let profile = tempfile::tempdir().unwrap();
+        let port = free_local_port().unwrap();
+        let mut child = spawn_headless_browser(&exe, profile.path(), port).unwrap();
+        let ws = wait_devtools_ws(port).await.expect("debug ws");
+        let mut cdp = CdpClient::connect(&ws).await.expect("connect cdp");
+        cdp.call("Network.enable", json!({})).await.unwrap();
+        cdp.call("Page.enable", json!({})).await.unwrap();
+        for (name, value) in parse_cookie_header(&cookie) {
+            let _ = cdp
+                .call(
+                    "Network.setCookie",
+                    json!({
+                        "name": name, "value": value,
+                        "domain": ".doubao.com", "path": "/",
+                        "secure": true, "httpOnly": true,
+                    }),
+                )
+                .await;
+        }
+        cdp.call(
+            "Page.navigate",
+            json!({"url": "https://www.doubao.com/pc/agent-explore"}),
+        )
+        .await
+        .unwrap();
+        let mut text = String::new();
+        for _ in 0..30 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            text = cdp
+                .eval_text("document.body ? document.body.innerText : ''")
+                .await;
+            if text.contains("每日签到") {
+                break;
+            }
+        }
+        eprintln!(
+            "[browser-probe] 每日签到={} 立即签到={} 已签到={} textLen={}",
+            text.contains("每日签到"),
+            text.contains("立即签到"),
+            text.contains("今日已签到"),
+            text.len()
+        );
+        terminate_browser(&mut child);
+    }
+
+    #[test]
+    fn 签到响应错误分类() {
+        let auth = json!({"code": 710012001, "msg": "not logged in"});
+        assert!(check_response_error("/alice/ug/campaign/v3/detail/", 200, &auth)
+            .unwrap_err()
+            .to_string()
+            .contains("登录态已失效"));
+        let closed = json!({"code": 710010702, "msg": "SigninClosed"});
+        assert!(check_response_error("/alice/ug/campaign/landing/checkin", 200, &closed)
+            .unwrap_err()
+            .to_string()
+            .contains("稍后重试"));
+        let ok = json!({"code": 0, "data": {}});
+        assert!(check_response_error("/alice/ug/campaign/landing/checkin", 200, &ok).is_ok());
     }
 
     #[test]

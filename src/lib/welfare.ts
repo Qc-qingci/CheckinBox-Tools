@@ -94,10 +94,9 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
   },
   doubao: {
     unit: "积分",
-    dailyMode: "manual",
-    dailyNote: "官方页面签到",
-    extraNote: "支持本机导入与内置登录窗多账号；每日签到需在豆包官方活动页完成（风控校验无法代签）",
-    docs: { label: "去豆包签到", url: "https://www.doubao.com/pc/agent-explore" },
+    dailyMode: "auto",
+    dailyAmount: 200,
+    extraNote: "支持本机导入与内置登录窗多账号；自动签到由本机 Edge / Chrome 打开官方活动页完成（周一翻倍 400 额度；遇平台风控可能签到失败，少数情况下当天额度无法领取）",
   },
   codearts: {
     unit: "积分",

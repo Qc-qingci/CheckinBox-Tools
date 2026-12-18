@@ -272,9 +272,9 @@ impl ClaimOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ClaimMode {
-    /// 本工具可以自动签到（WorkBuddy / MiniMax / Trae / Qoder）
+    /// 本工具可以自动签到（WorkBuddy / MiniMax / Trae / Qoder / CodeArts / 豆包）
     Auto,
-    /// 有每日福利，但必须在官方页面 / 客户端手动领取（ZCode / 豆包）
+    /// 有每日福利，但必须在官方页面 / 客户端手动领取（ZCode）
     Manual,
     /// 没有每日福利，只看额度（妙手）
     None,
