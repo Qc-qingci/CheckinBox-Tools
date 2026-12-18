@@ -818,7 +818,8 @@ export default function SettingsPanel({
           <ul className="set-list">
             <li>
               <b>自动签到</b>：WorkBuddy、MiniMax Code、Trae、豆包的免费用户每天都有积分可领；
-              豆包通过本机 Edge / Chrome 打开官方活动页完成签到。若遇平台风控、灰度或非领取时段，可能返回
+              豆包自动签到目前为实验功能，需本机安装 Edge 或 Chrome，且账号被官方投放每日签到活动。
+              工具通过本机 Edge / Chrome 打开官方活动页完成签到；若遇平台风控、灰度或非领取时段，可能返回
               <code>710010702</code> 导致当天签到失败，少数情况下当天资格会暂不可领取（次日重置）；工具每账号每天只自动点击一次。
               Qoder CN 只有新注册用户限时领取或付费用户每日领取。
             </li>

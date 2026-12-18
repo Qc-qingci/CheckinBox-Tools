@@ -3,7 +3,7 @@
 > 这份文档面向**接手这个项目的人或 AI**。目标是：读完它 + `README.md`，就能在没有
 > 原作者在场的情况下继续开发、排查、发布。
 >
-> 最后更新：2026-12-17 · 版本 `0.3.3` · 主线 `master`（Windows + macOS 双端同一主线）
+> 最后更新：2026-12-18 · 版本 `0.3.4` · 主线 `master`（Windows + macOS 双端同一主线）
 
 ---
 
@@ -15,10 +15,11 @@
   CodeArts（华为码道）、豆包、Qoder CN（排在自动签到区最后，免费老用户已停发但新注册 / 付费
   用户每日可领）；需手动领取（只展示 + 提醒）：ZCode；仅查看额度：妙手。
   账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和 NSIS/MSI 安装包。
-- **0.3.4（本地观察中，未发版）**：豆包恢复自动签到 —— 改用本机 Edge / Chrome 无头打开官方活动页
-  点击，不再直接调 `landing/checkin`；2026-12-18 首次自动签到 +200 到账，继续观察几天（含周一翻倍）。
-  说明文档需写明：遇平台风控可能返回 `710010702` 失败，少数情况下当天资格暂不可领取（次日重置）。
-  发布前还需把「每账号每天只点击一次」从内存守卫改成持久化记录。
+- **0.3.4（2026-12-18，准备发布）**：豆包恢复自动签到（实验功能）—— 改用本机 Edge / Chrome 无头打开官方活动页
+  点击，不再直接调 `landing/checkin`；2026-12-18 macOS 真机自动签到 +200 到账，仍待观察周一翻倍与连续多日稳定性。
+  说明文档已写明：遇平台风控可能返回 `710010702` 失败，少数情况下当天资格暂不可领取（次日重置）。
+  「每账号每天只点击一次」已改为落盘持久化（`doubao_click_attempts.json`），重启后仍生效。
+  同时包含：macOS 26 积分明细弹窗高度塌陷修复、Trae CN 注册福利口径 1,000、镜像站切换到新地址。
 - **0.3.3（2026-12-17，已发布）**：修复 MiniMax Code 请求签名校验导致的「签到显示成功但积分未到账 / 状态仍未签到」，
   并适配 3.1.27 新域名（优先 `code.minimax.cn`，失败回退 `agent.minimax.cn`）；订正妙手会话存储文案。
   镜像站正在从 Qoder 迁到 MiniMax Code 托管站点（新地址 `https://2i6tw9xlniltg.space.mcode.cn/`，随下一版发版生效）。
@@ -79,7 +80,7 @@ Trae CN / CodeArts（华为码道）/ 豆包 / Qoder CN（排最后）；需手�
 | WorkBuddy（CodeBuddy）：Cockpit 账号库多账号导入 / 本机客户端导入 / 积分 / 签到（当前账号域未开活动时如实显示） | ✅ 真机验证（4 账号积分正常） | `providers/workbuddy.rs` |
 | ZCode（智谱 Z.ai）：本机导入 / 多账号池 / **余额展示 + 领取提醒**。**刻意不代领** —— 周末 WEEKEND BUILD 与每日 Start Plan 额度的领取要过阿里云验证码，只有官方客户端的 Electron 渲染进程能生成；切号也用它自带的「设置 → 模型供应商 → Coding Plan → 切换账号」 | ✅ 真机验证（解密 + 余额/预览/营销位接口已通，池内 2 账号各自查额度） | `providers/zcode.rs` |
 | ZCode 领取提醒（每轮先看营销位 `marketing/touch`，命中 `zcode_plan` 才标可领取并用 `billing/balance` 交叉验证；每天每账号一条） | ✅ 接口已通 | `commands.rs::notify_claim_reminder` |
-| 豆包（Doubao）：本机导入（多账号 sessionid）/ 额度与签到状态 / 自动签到（本机 Edge/Chrome 打开官方活动页点击 + 详情/流水复核） | ✅ 真机验证（2026-12-18 自动签到 +200 成功；本地观察中，待观察周一翻倍与连续几天稳定性） | `providers/doubao.rs` |
+| 豆包（Doubao）：本机导入（多账号 sessionid）/ 额度与签到状态 / 自动签到（实验功能：本机 Edge/Chrome 打开官方活动页点击 + 详情/流水复核） | ✅ 真机验证（2026-12-18 自动签到 +200 成功；实验功能，待观察周一翻倍与连续几天稳定性） | `providers/doubao.rs` |
 | CodeArts（华为码道，客户端 `CodeArts.exe`）：本机导入（Electron secretStorage）/ 浏览器授权多账号（OAuth2 + PKCE + DPoP，每号独立 refresh_token）/ 一键切号（写回 `{session, loginContext}`）/ 每日 50 积分自动领取 / 积分套餐余额 / 登录态自动续期 | ✅ 本机导入、浏览器授权、A↔B 切号均真机验证（切号后客户端日志用目标账号 AK 签名） | `providers/codearts.rs`、`core/client_switch.rs` |
 | 平台三区分组（自动签到 / 需手动领取 / 仅查看额度；侧栏拖拽换区或设置里三选一，`config.claimModes`） | ✅ 有前端测试 + 真机验证 | `lib/groups.ts`、`Sidebar.tsx`、`AgentGroupPanel.tsx`、`config.rs` |
 | 凭据 DPAPI 加密落盘 | ✅ | `core/dpapi.rs` + `core/store.rs` |
@@ -426,10 +427,11 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 ### 豆包（`providers/doubao.rs`）
 
 - 登录态是多账号 `sessionid`（`%LOCALAPPDATA%\Doubao\User Data\Local State`），同机多号可入池。
-- **自动签到（2026-12-17 接入，本地观察中）**：本机 Edge / Chrome 无头模式加载
+- **自动签到（2026-12-17 接入，实验功能）**：本机 Edge / Chrome 无头模式加载
   `https://www.doubao.com/pc/agent-explore`，通过 CDP 注入账号 Cookie 并用真实鼠标事件点击
   「立即签到」；页面自己的 JS 会生成 `biz_params` / Agw 参数，工具不再直接调用 `landing/checkin`。
-- 点击后用 `v3/detail/` 与 `quota/records/` 双重复核到账，确认成功才记 success；每账号每天最多点击一次。
+- 点击后用 `v3/detail/` 与 `quota/records/` 双重复核到账，确认成功才记 success；每账号每天最多点击一次，
+  尝试记录落盘到 `doubao_click_attempts.json`，重启应用后仍生效。
 - **风险说明**：2026-12-17 排查时多次直调 `landing/checkin` 触发 `710010702`，随后客户端手动签到也失败，
   当天资格被消耗（次日恢复）；L0NE-6/DoubaoWork-Daily 2026-12-14 更新也提示了这一风险。因而文档必须写明：
   遇平台风控/灰度/非领取时段可能签到失败，少数情况下当天 200 / 400 额度无法领取、次日重置，失败后不要反复重试。
@@ -600,7 +602,7 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 
 ## 9. 待办 / 待决策
 
-**当前版本：0.3.3（2026-12-17 已发布）**
+**当前版本：0.3.4（2026-12-18 准备发布）**
 
 - 已完成：MiniMax 请求签名校验修复 + `code.minimax.cn` 优先 / `agent.minimax.cn` 回退
   （详见 §6），修复「签到显示成功但积分未到账 / 状态仍未签到」；妙手会话存储说明订正。

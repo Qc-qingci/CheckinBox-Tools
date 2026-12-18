@@ -96,7 +96,7 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
     unit: "积分",
     dailyMode: "auto",
     dailyAmount: 200,
-    extraNote: "支持本机导入与内置登录窗多账号；自动签到由本机 Edge / Chrome 打开官方活动页完成（周一翻倍 400 额度；遇平台风控可能签到失败，少数情况下当天额度无法领取）",
+    extraNote: "支持本机导入与内置登录窗多账号；自动签到为实验功能，由本机 Edge / Chrome 打开官方活动页完成（需安装 Edge 或 Chrome；周一翻倍 400 额度；遇平台风控可能签到失败，少数情况下当天额度无法领取）",
   },
   codearts: {
     unit: "积分",

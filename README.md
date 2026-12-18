@@ -162,7 +162,7 @@
 | **MiniMax Code** | `~/.minimax/auth/**/auth.json`（明文） | 每日领取（基础 400，第 4/7 天 1,000） | ✅ | ✅ | 本机导入 / 浏览器设备码授权 |
 | **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | 每日 50（会员 150，2026-12-14 起；注册 1,000、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
 | **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（safeStorage + DPAPI） | 每日 50 积分（AK/SK 签名直连策略中心） | ✅ 含即将到期 | ✅ 需浏览器授权 | 本机导入 / 浏览器授权 |
-| **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | 每日 200 额度（周一翻倍 400）；自动签到通过本机 Edge / Chrome 打开官方活动页；遇风控可能失败，少数情况下当天额度无法领取 | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
+| **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | 每日 200 额度（周一翻倍 400）；自动签到为**实验功能**，通过本机 Edge / Chrome 打开官方活动页；需安装 Edge 或 Chrome，遇风控可能失败，少数情况下当天额度无法领取 | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
 | **Qoder CN** | Electron safeStorage（`auth.v1.dat`） | 活动领取制，每天 10:00 刷新（体验版免费老用户已停发，新注册 / 付费用户每日可领） | ✅ | ✅ | 本机导入 / 浏览器授权 |
 
 > Qoder CN 放在自动签到区**最后一个**：免费老用户 2026-11-19 起没有每日签到了，但新注册用户和付费用户仍每天可领，所以它仍按自动签到处理。
@@ -430,8 +430,9 @@ npx tsc --noEmit                            # 前端类型检查
 ### 豆包（Doubao）
 
 - 登录态按账号存 `sessionid`（`%LOCALAPPDATA%\Doubao\User Data\Local State`），同机多个号可以分别入池。
-- **自动签到**：用本机 Edge / Chrome 无头模式打开 `https://www.doubao.com/pc/agent-explore`，注入账号 Cookie 后用真实鼠标事件点击官方活动页上的「立即签到」，由页面自己的 SDK 生成签名参数；不再直接调用 `landing/checkin`。
-- 点击后用活动详情与额度流水复核是否真的到账；每个账号每天只自动点击一次，失败会记录日志并提示手动确认。
+- **自动签到（实验功能）**：用本机 Edge / Chrome 无头模式打开 `https://www.doubao.com/pc/agent-explore`，注入账号 Cookie 后用真实鼠标事件点击官方活动页上的「立即签到」，由页面自己的 SDK 生成签名参数；不再直接调用 `landing/checkin`。本功能尚未完成连续多天的稳定性验证，仍属实验性，后续可能随官方活动页调整。
+- **使用条件**：本机已安装 Edge 或 Chrome（macOS 仅装 Safari 不行）、账号已导入且登录态有效、该账号被官方活动页投放每日签到任务。
+- 点击后用活动详情与额度流水复核是否真的到账；每个账号每天只自动点击一次（记录落盘，重启后仍生效），失败会记录日志并提示手动确认。
 - **风控说明**：若遇平台风控、灰度或非领取时段，可能返回 `710010702` 导致当天自动签到失败；少数情况下平台会把当天资格判为「暂不符合领取条件」，导致当天 200 / 400 额度无法领取，次日会重置。请不要在失败后反复重试。
 
 ### ZCode（智谱 Z.ai）
